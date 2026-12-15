@@ -1,15 +1,244 @@
 import { describe, expect, it } from "vitest";
-import piBearingsExtension, { BEARINGS_PROTOCOL_VERSION } from "../src/index.ts";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { BEARINGS_PROTOCOL_VERSION, BEARINGS_STATUS_KEY } from "../src/index.ts";
+import { createMockPiHarness } from "./helpers/mock-pi.ts";
 
-describe("pi-bearings scaffold", () => {
-  it("exports protocol v1 and registers /bearings command", () => {
+describe("pi-bearings extension end-to-end", () => {
+  it("never registers a prefix-folding context handler and delivers capsules strictly via before_agent_start display:false", async () => {
+    let clock = new Date(2026, 11, 15, 13, 0, 0).getTime();
+    const h = createMockPiHarness({ now: () => clock, env: {} });
+
     expect(BEARINGS_PROTOCOL_VERSION).toBe(1);
-    const registered: string[] = [];
-    piBearingsExtension({
-      registerCommand(name: string) {
-        registered.push(name);
+    // Crucial KV-cache invariant: NO pi.on("context") handler that triggers restoreSystemMessages
+    expect(h.handlers.has("context")).toBe(false);
+    expect(h.handlers.has("before_agent_start")).toBe(true);
+
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // Turn 1: human interactive
+    await h.fire("input", { type: "input", text: "hello", source: "interactive" });
+    const [r1] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "hello",
+      systemPrompt: "BASE_SYSTEM_PROMPT",
+      systemPromptOptions: {},
+    });
+    expect(r1).toBeDefined();
+    expect(r1.systemPrompt).toBeUndefined();
+    expect(r1.message.customType).toBe("pi-bearings:capsule");
+    expect(r1.message.display).toBe(false);
+    expect(r1.message.content).toContain("trigger=human_interactive");
+
+    // Turn 2: identical regime in quiet mode -> undefined (zero token overhead)
+    clock += 10_000;
+    await h.fire("input", { type: "input", text: "follow up", source: "interactive" });
+    const [r2] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "follow up",
+      systemPrompt: "BASE_SYSTEM_PROMPT",
+      systemPromptOptions: {},
+    });
+    expect(r2).toBeUndefined();
+
+    // Switch to verbose -> every turn emits
+    await h.runCommand("bearings", "verbose");
+    clock += 10_000;
+    await h.fire("input", { type: "input", text: "another", source: "interactive" });
+    const [r3] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "another",
+      systemPrompt: "BASE_SYSTEM_PROMPT",
+      systemPromptOptions: {},
+    });
+    expect(r3?.message.customType).toBe("pi-bearings:capsule");
+    expect(r3?.message.display).toBe(false);
+  });
+
+  it("emits pi:bearings:turn, answers pi:bearings:query, folds pi:service-tier:state, and accepts pi:bearings:trigger", async () => {
+    let clock = new Date(2026, 11, 15, 14, 0, 0).getTime();
+    const h = createMockPiHarness({
+      now: () => clock,
+      env: { TMUX: "/tmp/tmux-501/default,1,0", TMUX_PANE: "%9" },
+      sessionId: "sess-xyz",
+    });
+    h.setExecImpl(async () => ({ stdout: "1::1:1\n", stderr: "", code: 0 }));
+
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+    // Queries pi-gear on startup for load-order independence
+    expect(h.emittedEvents.some((e) => e.channel === "pi:service-tier:query")).toBe(true);
+
+    // Simulate pi-gear emitting state
+    h.emitBus("pi:service-tier:state", {
+      protocol: 1,
+      source: "pi-gear",
+      requestedTier: "flex",
+      displayLabel: "slow",
+      baselineTier: "normal",
+      setter: "model",
+      timestamp: clock,
+    });
+
+    // Human speaks at t=0
+    await h.fire("input", { type: "input", text: "start task", source: "interactive" });
+    await h.fire("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "start task",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+
+    // Simulate 45m later, tmux detached, and pi-pneumatic claiming a peer wake
+    clock += 45 * 60_000;
+    h.setExecImpl(async () => ({ stdout: "0::1:1\n", stderr: "", code: 0 }));
+    h.emitBus("pi:bearings:trigger", {
+      protocol: 1,
+      source: "pi-pneumatic",
+      kind: "peer_wake",
+      sender: "reviewer@tribune",
+      sessionId: "sess-xyz",
+    });
+
+    await h.fire("input", { type: "input", text: "review ready", source: "interactive" });
+    const [wakeResult] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "review ready",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+
+    expect(wakeResult.message.content).toContain("trigger=peer_wake (sender=reviewer@tribune)");
+    expect(wakeResult.message.content).toContain("human_idle=45m");
+    expect(wakeResult.message.content).toContain("tmux=detached");
+    expect(wakeResult.message.content).toContain("gear=slow (baseline=normal, model)");
+
+    const turnEvents = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+    const lastTurn = turnEvents[turnEvents.length - 1]?.data as any;
+    expect(lastTurn).toMatchObject({
+      protocol: 1,
+      source: "pi-bearings",
+      sessionId: "sess-xyz",
+      triggerSource: "peer_wake",
+      triggerSender: "reviewer@tribune",
+      humanIdleMs: 45 * 60_000,
+      paneAttached: false,
+    });
+
+    // Load-order query triggers immediate re-emit
+    const beforeCount = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn").length;
+    h.emitBus("pi:bearings:query", { protocol: 1, requester: "pi-soundings" });
+    const afterCount = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn").length;
+    expect(afterCount).toBe(beforeCount + 1);
+  });
+
+  it("manages /bearings deadline & persists across session_tree branch changes and footer chrome", async () => {
+    let clock = new Date(2026, 11, 15, 14, 0, 0).getTime();
+    const h = createMockPiHarness({ now: () => clock, env: {} });
+
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // Assistant speaks -> updates Written at footer status
+    const assistantEndTs = clock;
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "assistant", content: [], timestamp: assistantEndTs },
+    });
+    const lastStatus = h.statuses[h.statuses.length - 1];
+    expect(lastStatus?.key).toBe(BEARINGS_STATUS_KEY);
+    expect(lastStatus?.text).toContain("Written at 14:00:00 (just now) ·");
+
+    // Set deadline via /bearings deadline
+    await h.runCommand("bearings", 'deadline +1h30m "TACL submission"');
+    expect(h.notifications[h.notifications.length - 1]?.message).toContain(
+      'deadline set: "TACL submission" in 1h 30m',
+    );
+
+    // Status command reports version + deadline
+    await h.runCommand("bearings", "");
+    expect(h.notifications[h.notifications.length - 1]?.message).toContain("[pi-bearings v0.1.0]");
+    expect(h.notifications[h.notifications.length - 1]?.message).toContain('"TACL submission" in 1h 30m');
+
+    // Simulate branching away via /tree to a branch without the deadline
+    const olderBranch: SessionEntry[] = [
+      {
+        type: "message",
+        id: "m1",
+        parentId: null,
+        timestamp: new Date(clock - 120_000).toISOString(),
+        message: { role: "assistant", content: [], timestamp: clock - 120_000 } as never,
       },
-    } as never);
-    expect(registered).toEqual(["bearings"]);
+    ];
+    h.setBranchEntries(olderBranch);
+    await h.fire("session_tree", { type: "session_tree", newLeafId: "m1", oldLeafId: "e2" });
+    await h.runCommand("bearings", "status");
+    expect(h.notifications[h.notifications.length - 1]?.message).not.toContain("TACL submission");
+    expect(h.statuses[h.statuses.length - 1]?.text).toContain("Written at 13:58:00 (2m ago) ·");
+
+    // Clean shutdown stops interval without errors
+    await h.fire("session_shutdown", { type: "session_shutdown", reason: "quit" });
+  });
+
+  it("passes raw terminal input straight through without consuming keys", async () => {
+    const h = createMockPiHarness({ env: {} });
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    const returns = h.sendTerminalInput("\x1b[Iabc");
+    expect(returns).toEqual([undefined]);
+
+    await h.fire("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    expect(h.terminalInputHandlers).toHaveLength(0);
+  });
+
+  it("annotates mid-stream queued steers via context_with_system and keeps historical prefixes byte-identical across turns", async () => {
+    let clock = new Date(2026, 11, 15, 15, 0, 0).getTime();
+    const h = createMockPiHarness({ now: () => clock, env: {} });
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // Human queues a steer at t=15:00:02 while assistant is streaming until t=15:00:08
+    const steerTs = clock + 2_000;
+    clock = steerTs;
+    await h.fire("input", {
+      type: "input",
+      text: "wait check X",
+      source: "interactive",
+      streamingBehavior: "steer",
+    });
+
+    clock += 6_000; // 15:00:08 — assistant finishes streaming
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "assistant", content: [], timestamp: clock - 8_000 },
+    });
+
+    // Queued steer message enters loop
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "wait check X" }], timestamp: steerTs },
+    });
+
+    const sysMsg = { role: "system", content: "sys", timestamp: clock - 10_000 };
+    const a1Msg = { role: "assistant", content: [{ type: "text", text: "A1" }], timestamp: clock - 8_000 };
+    const steerMsg = { role: "user", content: [{ type: "text", text: "wait check X" }], timestamp: steerTs };
+
+    const [ctxTurnK] = await h.fire<any>("context_with_system", {
+      type: "context_with_system",
+      messages: [sysMsg, a1Msg, steerMsg],
+    });
+    expect(ctxTurnK.messages[0]).toBe(sysMsg);
+    const turnKSteerJson = JSON.stringify(ctxTurnK.messages[2]);
+    expect(turnKSteerJson).toContain("6s BEFORE preceding reply finished streaming");
+
+    // Next turn: steerMsg is now historical before A2 -> MUST stay byte-identical
+    const a2Msg = { role: "assistant", content: [{ type: "text", text: "A2" }], timestamp: clock + 5_000 };
+    const u3Msg = { role: "user", content: [{ type: "text", text: "ok thanks" }], timestamp: clock + 10_000 };
+    const [ctxTurnKPlus1] = await h.fire<any>("context_with_system", {
+      type: "context_with_system",
+      messages: [sysMsg, a1Msg, steerMsg, a2Msg, u3Msg],
+    });
+    expect(JSON.stringify(ctxTurnKPlus1.messages[2])).toBe(turnKSteerJson);
   });
 });
