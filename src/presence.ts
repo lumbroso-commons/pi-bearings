@@ -152,6 +152,12 @@ export class PresenceTracker {
 
   restoreLastHumanInteractiveAt(ts: number | null | undefined): void {
     if (typeof ts === "number" && Number.isFinite(ts)) {
+      this.recordHumanActivity(ts);
+    }
+  }
+
+  recordHumanActivity(ts: number = this.now()): void {
+    if (typeof ts === "number" && Number.isFinite(ts)) {
       if (this.lastHumanInteractiveAt === null || ts > this.lastHumanInteractiveAt) {
         this.lastHumanInteractiveAt = ts;
       }

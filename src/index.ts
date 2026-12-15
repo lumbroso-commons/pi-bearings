@@ -26,6 +26,7 @@ import {
   BEARINGS_PROTOCOL_VERSION,
   BEARINGS_VERSION,
   type BearingsDeadline,
+  type BearingsHumanActiveEvent,
   type BearingsPersistedState,
   type BearingsQueryEvent,
   type BearingsSnapshot,
@@ -41,6 +42,7 @@ export {
   BEARINGS_PROTOCOL_VERSION,
   BEARINGS_VERSION,
   type BearingsDeadline,
+  type BearingsHumanActiveEvent,
   type BearingsPersistedState,
   type BearingsQueryEvent,
   type BearingsSnapshot,
@@ -315,6 +317,24 @@ export default function piBearingsExtension(
   pi.events?.on?.("pi:bearings:trigger", (raw: unknown) => {
     const sessionId = activeCtx?.sessionManager?.getSessionId?.();
     presence.recordTriggerClaim(raw, sessionId);
+  });
+
+  pi.events?.on?.("pi:bearings:human-active", (raw: unknown) => {
+    if (!isRecord(raw) || raw.protocol !== BEARINGS_PROTOCOL_VERSION) return;
+    const candidate = raw as Partial<BearingsHumanActiveEvent>;
+    if (typeof candidate.source !== "string") return;
+    const currentSessionId = activeCtx?.sessionManager?.getSessionId?.();
+    if (candidate.sessionId && currentSessionId && candidate.sessionId !== currentSessionId) {
+      return;
+    }
+    const ts =
+      typeof candidate.timestamp === "number" && Number.isFinite(candidate.timestamp)
+        ? candidate.timestamp
+        : now();
+    presence.recordHumanActivity(ts);
+    if (activeCtx) {
+      persistState({ lastHumanInteractiveAt: presence.getLastHumanInteractiveAt() ?? ts });
+    }
   });
 
   pi.events?.on?.("pi:bearings:query", (raw: unknown) => {

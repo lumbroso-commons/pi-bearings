@@ -275,5 +275,78 @@ describe("pi-bearings extension end-to-end", () => {
       expect(fresh.activeDeadline?.label).toBe("evening sync");
       expect(fresh.timestamp).toBe(clock);
     });
+
+    it("resets humanIdleMs on pi:bearings:human-active while preserving async_callback trigger attribution", async () => {
+      // Dogfood catch: slash commands (/soundings tray submit) skip InputEvent and trigger a
+      // custom message turn. Without pi:bearings:human-active, humanIdleMs stayed stale at 45m.
+      let clock = new Date(2026, 11, 15, 16, 0, 0).getTime();
+      const h = createMockPiHarness({ now: () => clock, env: {}, sessionId: "sess-soundings" });
+
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      // Human speaks at t=0
+      await h.fire("input", { type: "input", text: "work autonomously", source: "interactive" });
+      await h.fire("before_agent_start", {
+        type: "before_agent_start",
+        messageType: "user",
+        prompt: "work autonomously",
+        systemPrompt: "S",
+        systemPromptOptions: {},
+      });
+
+      // 45 minutes pass, human opens /soundings modal and clicks Submit
+      clock += 45 * 60_000;
+      h.emitBus("pi:bearings:human-active", {
+        protocol: 1,
+        source: "pi-soundings",
+        reason: "tray_submit",
+        sessionId: "sess-soundings",
+        timestamp: clock,
+      });
+      h.emitBus("pi:bearings:trigger", {
+        protocol: 1,
+        source: "pi-soundings",
+        kind: "async_callback",
+        sender: "pi-soundings",
+        sessionId: "sess-soundings",
+      });
+
+      const [res] = await h.fire<any>("before_agent_start", {
+        type: "before_agent_start",
+        messageType: "custom",
+        message: {
+          role: "custom",
+          customType: "pi-soundings:resolution",
+          content: "Human overrode nisi default",
+          display: true,
+        },
+        systemPrompt: "S",
+        systemPromptOptions: {},
+      });
+
+      const turnEvents = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+      const lastTurn = turnEvents[turnEvents.length - 1]?.data as any;
+      expect(lastTurn.triggerSource).toBe("async_callback");
+      expect(lastTurn.triggerSender).toBe("pi-soundings");
+      expect(lastTurn.humanIdleMs).toBe(0);
+      expect(res?.message?.content).toContain("trigger=async_callback (sender=pi-soundings)");
+      expect(res?.message?.content).toContain("human_idle=0s");
+
+      // Persisted state entry records updated lastHumanInteractiveAt
+      const persisted = h.appendedEntries.filter((e) => e.customType === "pi-bearings.state");
+      expect((persisted[persisted.length - 1]?.data as any)?.lastHumanInteractiveAt).toBe(clock);
+
+      // Events targeting a different sessionId are ignored
+      clock += 10_000;
+      h.emitBus("pi:bearings:human-active", {
+        protocol: 1,
+        source: "pi-soundings",
+        sessionId: "other-session",
+        timestamp: clock,
+      });
+      h.emitBus("pi:bearings:query", { protocol: 1, requester: "pi-soundings" });
+      const afterOther = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+      expect((afterOther[afterOther.length - 1]?.data as any).humanIdleMs).toBe(10_000);
+    });
   });
 });

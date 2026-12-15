@@ -39,6 +39,14 @@ export interface BearingsQueryEvent {
   sessionId?: string;
 }
 
+export interface BearingsHumanActiveEvent {
+  protocol: 1;
+  source: string;
+  reason?: string;
+  sessionId?: string;
+  timestamp?: number;
+}
+
 export interface BearingsTurnEvent {
   protocol: 1;
   source: "pi-bearings";
