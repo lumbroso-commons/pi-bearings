@@ -8,7 +8,8 @@
   },
   "_colors_in_use": {
     "_comment": "Optional but recommended: track seat colors to avoid collisions. Claude Code's /color command accepts: red, blue, green, yellow, purple, orange, pink, cyan, default.",
-    "cyan": "graphite (#1F6E7A)"
+    "cyan": "graphite (#1F6E7A)",
+    "orange": "azimuth (#D46B27)"
   },
   "_hive_identifier": "pi-bearings",
   "_hive_display_name": "Pi Bearings",
@@ -32,7 +33,8 @@
     "_comment": "Role-based groups for inbox addressing. `just broadcast <from> <slug> [group]` writes a -to-<group>- brief; `just wait-for-brief <alias>` wakes on briefs addressed to any group the alias belongs to. Members are alias keys from 'aliases' below (validated by `just groups`).",
     "crew": {
       "members": [
-        "graphite"
+        "graphite",
+        "azimuth"
       ],
       "description": "All active participants. Broadcasts addressed to 'crew' wake every seat. Add alias keys to 'members' as seats register."
     }
@@ -82,7 +84,7 @@
         ],
         "_launch_cmd_note": "The -c flag suppresses Codex's startup update check — its interactive update dialog boots BEFORE the composer and has eaten unattended launches (pneumatic ADR-0039, 'boot gates are weather'). Sandbox/approval/network flags are deliberately NOT in this sample: they are per-seat judgment calls with real security surface — pneumatic's recruit composes the narrow, probe-verified shapes (socket and submodule exceptions) when founding; copy from a live row only with its reasoning.",
         "busy_marker": "esc to interrupt",
-        "prompt_prefix": "\u00bb"
+        "prompt_prefix": "»"
       }
     },
     "graphite": {
@@ -117,6 +119,44 @@
         "docs/inbox/ONBOARDING.md",
         "docs/adr/0001-founding-scope-situational-bearings-cache-safe-tail-capsules-and-ecosystem-event-bus.md"
       ]
+    },
+    "azimuth": {
+      "uuid": "90e1fba0-b384-404f-9ef4-83cc8c3d2459",
+      "display_name": "Azimuth 4",
+      "color": "orange",
+      "color_note": "Amber-orange navigation lamp (#D46B27); contrasts cleanly with Graphite 4's cyan (#1F6E7A).",
+      "model": "openrouter/google/gemini-4-hydrogen",
+      "model_note": "Seat founded 2026-12-15 by openrouter/google/gemini-4-hydrogen (first occupant; JSONL-verified openrouter/google/gemini-4-hydrogen at founding). Accepted founding invitation from graphite@consulate.",
+      "founded": "2026-12-15",
+      "founded_by": "graphite@consulate",
+      "founding_brief": "/Users/jlumbroso/Programming/pi-bearings/docs/inbox/2026-12-15-1758-graphite-to-recruit-hydrogen-founding-resident-engineer-for-pi-bearings-v010.md",
+      "registered": "2026-12-15",
+      "role": "Azimuth 4 — founding Gemini 4 Hydrogen resident engineer & sensor architect for pi-bearings.",
+      "read_order": [
+        "CLAUDE.md",
+        "docs/inbox/ONBOARDING.md",
+        "docs/inbox/agents/azimuth.md",
+        "docs/adr/0001-founding-scope-situational-bearings-cache-safe-tail-capsules-and-ecosystem-event-bus.md"
+      ],
+      "settings": {
+        "color_hex": "#D46B27",
+        "context_budget": 1048576,
+        "substrate_backstop": "off"
+      },
+      "harness": {
+        "kind": "pi",
+        "session_glob": "~/.pi/agent/sessions/*/*_{uuid}.jsonl",
+        "launch_cmd": [
+          "pi",
+          "--session-id",
+          "{uuid}",
+          "--model",
+          "{model}"
+        ],
+        "busy_marker": " Working ──",
+        "prompt_prefix": "",
+        "hr_box": true
+      }
     }
   }
 }
