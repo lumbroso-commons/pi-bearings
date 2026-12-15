@@ -126,6 +126,7 @@ describe("pi-bearings extension end-to-end", () => {
       triggerSender: "reviewer@tribune",
       humanIdleMs: 45 * 60_000,
       paneAttached: false,
+      lastKeystrokeAgeMs: null,
     });
 
     // Load-order query triggers immediate re-emit
@@ -347,6 +348,54 @@ describe("pi-bearings extension end-to-end", () => {
       h.emitBus("pi:bearings:query", { protocol: 1, requester: "pi-soundings" });
       const afterOther = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
       expect((afterOther[afterOther.length - 1]?.data as any).humanIdleMs).toBe(10_000);
+    });
+
+    it("emits live lastKeystrokeAgeMs on pi:bearings:turn and strips synthetic wake keystrokes", async () => {
+      let clock = new Date(2026, 11, 15, 17, 0, 0).getTime();
+      const h = createMockPiHarness({ now: () => clock, env: {}, sessionId: "sess-keys" });
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      // Human types and submits prompt at t=0
+      h.sendTerminalInput("build");
+      await h.fire("input", { type: "input", text: "build", source: "interactive" });
+      await h.fire("before_agent_start", {
+        type: "before_agent_start",
+        messageType: "user",
+        prompt: "build",
+        systemPrompt: "S",
+        systemPromptOptions: {},
+      });
+
+      // 2 hours later, an automated wake types via terminal + structured trigger claim
+      clock += 2 * 60 * 60_000;
+      h.emitBus("pi:bearings:trigger", {
+        protocol: 1,
+        source: "cron-runner",
+        kind: "rpc_or_cron",
+        sender: "nightly",
+        sessionId: "sess-keys",
+      });
+      h.sendTerminalInput("check status");
+      await h.fire("input", { type: "input", text: "check status", source: "interactive" });
+      const [wakeCap] = await h.fire<any>("before_agent_start", {
+        type: "before_agent_start",
+        messageType: "user",
+        prompt: "check status",
+        systemPrompt: "S",
+        systemPromptOptions: {},
+      });
+
+      const turns = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+      const lastTurn = turns[turns.length - 1]?.data as any;
+      expect(lastTurn.lastKeystrokeAgeMs).toBe(2 * 60 * 60_000);
+      expect(wakeCap.message.content).not.toContain("keystroke=0s");
+
+      // Now human presses a real key while reading -> pi:bearings:query reflects lastKeystrokeAgeMs=0!
+      clock += 5_000;
+      h.sendTerminalInput("x");
+      h.emitBus("pi:bearings:query", { protocol: 1, requester: "any-consumer" });
+      const afterKey = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+      expect((afterKey[afterKey.length - 1]?.data as any).lastKeystrokeAgeMs).toBe(0);
     });
   });
 });

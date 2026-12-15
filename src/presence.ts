@@ -38,6 +38,8 @@ export interface PresenceTrackerOptions {
   now?: () => number;
   fallbackPatterns?: readonly TriggerFallbackPattern[];
   tmuxCacheTtlMs?: number;
+  awayStopUnfocusedMs?: number;
+  awayStopIdleMs?: number;
 }
 
 interface PendingInputHint {
@@ -127,11 +129,14 @@ export function matchTriggerFallback(
  */
 export class PresenceTracker {
   private readonly now: () => number;
-  private readonly fallbackPatterns: readonly TriggerFallbackPattern[];
+  private fallbackPatterns: readonly TriggerFallbackPattern[];
   private readonly tmuxCacheTtlMs: number;
+  private awayStopUnfocusedMs: number;
+  private awayStopIdleMs: number;
 
   private terminalFocused: boolean | null = null;
   private lastKeystrokeAt: number | null = null;
+  private preKeystrokeRevertAt: number | null | undefined = undefined;
   private lastHumanInteractiveAt: number | null = null;
   private cachedTmux: TmuxAttachmentState | null = null;
   private tmuxInFlight: Promise<TmuxAttachmentState | null> | null = null;
@@ -142,6 +147,24 @@ export class PresenceTracker {
     this.now = options.now ?? (() => Date.now());
     this.fallbackPatterns = options.fallbackPatterns ?? DEFAULT_FALLBACK_PATTERNS;
     this.tmuxCacheTtlMs = options.tmuxCacheTtlMs ?? DEFAULT_TMUX_CACHE_TTL_MS;
+    this.awayStopUnfocusedMs = options.awayStopUnfocusedMs ?? DEFAULT_AWAY_STOP_UNFOCUSED_IDLE_MS;
+    this.awayStopIdleMs = options.awayStopIdleMs ?? DEFAULT_AWAY_STOP_IDLE_MS;
+  }
+
+  configure(options: {
+    fallbackPatterns?: readonly TriggerFallbackPattern[];
+    awayStopUnfocusedMs?: number;
+    awayStopIdleMs?: number;
+  }): void {
+    if (options.fallbackPatterns !== undefined) {
+      this.fallbackPatterns = options.fallbackPatterns;
+    }
+    if (options.awayStopUnfocusedMs !== undefined) {
+      this.awayStopUnfocusedMs = options.awayStopUnfocusedMs;
+    }
+    if (options.awayStopIdleMs !== undefined) {
+      this.awayStopIdleMs = options.awayStopIdleMs;
+    }
   }
 
   resetSession(): void {
@@ -193,6 +216,9 @@ export class PresenceTracker {
 
     const stripped = data.replace(/\x1b\[[IO]/g, "");
     if (stripped.length > 0) {
+      if (this.preKeystrokeRevertAt === undefined) {
+        this.preKeystrokeRevertAt = this.lastKeystrokeAt;
+      }
       this.lastKeystrokeAt = nowMs;
     }
   }
@@ -252,13 +278,20 @@ export class PresenceTracker {
     };
     this.pendingInput = entry;
 
-    // If a human interactive steer/followUp is queued mid-stream, classify immediately
-    // so humanIdle stays accurate even before the next run starts.
-    if (hint.streamingBehavior !== undefined && hint.source === "interactive") {
-      const fallback = matchTriggerFallback(hint.text, this.fallbackPatterns);
-      if (!fallback) {
+    const hasUnexpiredClaim =
+      this.pendingClaim !== null && entry.timestamp <= this.pendingClaim.expiresAt;
+    const isFallbackNonHuman = matchTriggerFallback(hint.text, this.fallbackPatterns) !== null;
+
+    if (hint.source === "interactive" && !hasUnexpiredClaim && !isFallbackNonHuman) {
+      // Confirmed interactive human input -> commit any pending keystroke burst
+      this.preKeystrokeRevertAt = undefined;
+      if (hint.streamingBehavior !== undefined) {
         this.lastHumanInteractiveAt = entry.timestamp;
       }
+    } else if (hint.source !== "interactive" && this.preKeystrokeRevertAt !== undefined) {
+      // Non-interactive input -> do not attribute prior terminal burst as human keystrokes
+      this.lastKeystrokeAt = this.preKeystrokeRevertAt;
+      this.preKeystrokeRevertAt = undefined;
     }
   }
 
@@ -337,6 +370,7 @@ export class PresenceTracker {
     let resumeGapMs: number | null = null;
 
     if (resolution.triggerSource === "human_interactive") {
+      this.preKeystrokeRevertAt = undefined;
       if (previousHumanAt !== null) {
         resumeGapMs = Math.max(0, nowMs - previousHumanAt);
       }
@@ -344,6 +378,12 @@ export class PresenceTracker {
       humanIdleMs = 0;
     } else {
       // Automated / peer wake turns MUST NEVER reset lastHumanInteractiveAt!
+      // And if a user-message turn was injected via terminal automation (e.g. tmux send-keys),
+      // roll back any unconfirmed keystroke burst so synthetic wakes don't fake live presence.
+      if (params.messageType === "user" && this.preKeystrokeRevertAt !== undefined) {
+        this.lastKeystrokeAt = this.preKeystrokeRevertAt;
+        this.preKeystrokeRevertAt = undefined;
+      }
       humanIdleMs = previousHumanAt !== null ? Math.max(0, nowMs - previousHumanAt) : null;
     }
 
@@ -428,13 +468,13 @@ export class PresenceTracker {
       return event.action === "stop" ? undefined : { action: "stop" };
     }
 
-    // 2. Stop keepalives when terminal is explicitly unfocused and human has been idle >= 5m
-    if (focused === false && humanIdleMs !== null && humanIdleMs >= DEFAULT_AWAY_STOP_UNFOCUSED_IDLE_MS) {
+    // 2. Stop keepalives when terminal is explicitly unfocused and human has been idle >= awayStopUnfocusedMs
+    if (focused === false && humanIdleMs !== null && humanIdleMs >= this.awayStopUnfocusedMs) {
       return event.action === "stop" ? undefined : { action: "stop" };
     }
 
-    // 3. Stop keepalives when human has been idle >= 15m (even without DECSET focus-out)
-    if (humanIdleMs !== null && humanIdleMs >= DEFAULT_AWAY_STOP_IDLE_MS) {
+    // 3. Stop keepalives when human has been idle >= awayStopIdleMs (even without DECSET focus-out)
+    if (humanIdleMs !== null && humanIdleMs >= this.awayStopIdleMs) {
       return event.action === "stop" ? undefined : { action: "stop" };
     }
 

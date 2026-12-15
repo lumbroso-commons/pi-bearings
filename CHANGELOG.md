@@ -4,6 +4,16 @@ All notable changes to `pi-bearings` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`lastKeystrokeAgeMs` on `pi:bearings:turn` (`protocol: 1`)**: Exposes live filtered human keystroke recency on both turn broadcasts and `pi:bearings:query` responses so downstream extensions (such as timed/async question queues) can distinguish an actively typing user in a peer-woken pane from an idle away state.
+- **Optional user & project configuration (`~/.pi/agent/bearings.json`, `.pi/bearings.json`, `src/config.ts`)**: Lets any Pi user configure default `mode` (`quiet` / `verbose`), toggle `footerStatus` or `cacheWarmingConditioning`, adjust `slowToolThresholdMs` / `resumeGapThresholdMs` / idle thresholds, and register custom `triggerPatterns` without editing source code.
+- **`pi:bearings:human-active` (`protocol: 1`) listener**: Resets `lastHumanInteractiveAt` (persisted to `pi-bearings.state`) when interactive TUI modals/overlays (which skip Pi's `InputEvent`) report human submission.
+
+### Fixed
+- **Synthetic terminal-injection keystroke rollback**: Non-human `user` turns injected via terminal automation (whether claimed via `pi:bearings:trigger`, non-interactive input source, or fallback/custom `triggerPatterns`) roll back their synthetic keystroke burst so injected prompts never fabricate `keystroke=0s`, while preserving real in-editor keystrokes across concurrent `async_callback` custom turns.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added

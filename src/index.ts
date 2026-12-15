@@ -21,7 +21,16 @@ import {
   formatDeadlineSummary,
   parseDeadlineArgs,
 } from "./deadlines.ts";
-import { PresenceTracker, matchTriggerFallback } from "./presence.ts";
+import {
+  DEFAULT_BEARINGS_CONFIG,
+  loadBearingsConfig,
+  type BearingsConfig,
+} from "./config.ts";
+import {
+  DEFAULT_FALLBACK_PATTERNS,
+  PresenceTracker,
+  matchTriggerFallback,
+} from "./presence.ts";
 import {
   BEARINGS_PROTOCOL_VERSION,
   BEARINGS_VERSION,
@@ -60,6 +69,13 @@ export {
 
 export { PresenceTracker, parseTmuxDisplayOutput, matchTriggerFallback } from "./presence.ts";
 export {
+  DEFAULT_BEARINGS_CONFIG,
+  loadBearingsConfig,
+  type BearingsConfig,
+  type BearingsTriggerPatternConfig,
+  type PartialBearingsConfig,
+} from "./config.ts";
+export {
   CausalityTracker,
   BEARINGS_STATUS_KEY,
   findLatestAssistantTimestamp,
@@ -89,6 +105,8 @@ const CAPSULE_CUSTOM_TYPE = "pi-bearings:capsule";
 export interface PiBearingsOptions {
   now?: () => number;
   env?: Record<string, string | undefined>;
+  agentDir?: string;
+  config?: Partial<BearingsConfig>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -122,10 +140,25 @@ export default function piBearingsExtension(
   const now = options.now ?? (() => Date.now());
   const env = options.env ?? process.env;
 
-  const presence = new PresenceTracker({ now });
-  const causality = new CausalityTracker({ now });
+  let config: BearingsConfig = {
+    ...DEFAULT_BEARINGS_CONFIG,
+    ...options.config,
+    triggerPatterns: options.config?.triggerPatterns ?? [],
+  };
+  let activePatterns = [...config.triggerPatterns, ...DEFAULT_FALLBACK_PATTERNS];
 
-  let mode: BearingsVerbosityMode = "quiet";
+  const presence = new PresenceTracker({
+    now,
+    fallbackPatterns: activePatterns,
+    awayStopUnfocusedMs: config.awayStopUnfocusedMs,
+    awayStopIdleMs: config.awayStopIdleMs,
+  });
+  const causality = new CausalityTracker({
+    now,
+    slowToolThresholdMs: config.slowToolThresholdMs,
+  });
+
+  let mode: BearingsVerbosityMode = config.mode;
   let activeDeadline: BearingsDeadline | null = null;
   let serviceTier: PiServiceTierStateSnapshot | null = null;
 
@@ -153,6 +186,10 @@ export default function piBearingsExtension(
 
   function renderFooterStatus(ctx: ExtensionContext): void {
     if (!ctx.hasUI) return;
+    if (!config.footerStatus) {
+      ctx.ui.setStatus(BEARINGS_STATUS_KEY, undefined);
+      return;
+    }
     const lastTs = causality.getLastAssistantMessageTs();
     if (lastTs === null) {
       ctx.ui.setStatus(BEARINGS_STATUS_KEY, undefined);
@@ -193,10 +230,33 @@ export default function piBearingsExtension(
     }
   }
 
+  function applyRuntimeConfig(cwd?: string): void {
+    const loaded = loadBearingsConfig({
+      ...(cwd ? { cwd } : {}),
+      ...(options.agentDir ? { agentDir: options.agentDir } : {}),
+      env,
+    });
+    config = {
+      ...loaded,
+      ...options.config,
+      triggerPatterns: [
+        ...(options.config?.triggerPatterns ?? []),
+        ...loaded.triggerPatterns,
+      ],
+    };
+    activePatterns = [...config.triggerPatterns, ...DEFAULT_FALLBACK_PATTERNS];
+    presence.configure({
+      fallbackPatterns: activePatterns,
+      awayStopUnfocusedMs: config.awayStopUnfocusedMs,
+      awayStopIdleMs: config.awayStopIdleMs,
+    });
+    causality.setSlowToolThresholdMs(config.slowToolThresholdMs);
+  }
+
   function restoreFromBranch(ctx: ExtensionContext): void {
     presence.resetSession();
     causality.resetSession();
-    mode = "quiet";
+    mode = config.mode;
     activeDeadline = null;
     lastTriggerSource = "human_interactive";
     lastTriggerSender = undefined;
@@ -245,7 +305,7 @@ export default function piBearingsExtension(
       } else if (entry.type === "message" && entry.message.role === "user") {
         const ts = getMessageTimestampMs(entry);
         const text = extractUserText((entry.message as { content?: unknown }).content);
-        if (ts !== null && !matchTriggerFallback(text)) {
+        if (ts !== null && !matchTriggerFallback(text, activePatterns)) {
           presence.restoreLastHumanInteractiveAt(ts);
         }
       }
@@ -296,6 +356,7 @@ export default function piBearingsExtension(
       humanIdleMs: snapshot.humanIdleMs,
       paneAttached: snapshot.paneAttached,
       terminalFocused: snapshot.terminalFocused,
+      lastKeystrokeAgeMs: snapshot.lastKeystrokeAgeMs,
       queuedBeforePrevEndMs: snapshot.queuedBeforePrevEndMs,
       activeDeadline: snapshot.activeDeadline,
       timestamp: snapshot.now,
@@ -304,11 +365,14 @@ export default function piBearingsExtension(
 
   function refreshFromSession(ctx: ExtensionContext): void {
     activeCtx = ctx;
+    applyRuntimeConfig(ctx.cwd);
     restoreFromBranch(ctx);
     bindTerminalListener(ctx);
     renderFooterStatus(ctx);
-    if (ctx.hasUI) {
+    if (ctx.hasUI && config.footerStatus) {
       ensureFooterTimer();
+    } else {
+      stopFooterTimer();
     }
   }
 
@@ -419,7 +483,7 @@ export default function piBearingsExtension(
       const msgTs = typeof msg.timestamp === "number" && Number.isFinite(msg.timestamp) ? msg.timestamp : nowMs;
       causality.recordAssistantMessageEnd(msgTs, nowMs);
       renderFooterStatus(ctx);
-      if (ctx.hasUI) ensureFooterTimer();
+      if (ctx.hasUI && config.footerStatus) ensureFooterTimer();
     } else if (msg?.role === "user") {
       const userTs = typeof msg.timestamp === "number" && Number.isFinite(msg.timestamp) ? msg.timestamp : nowMs;
       const overlap = causality.observeUserMessage(userTs);
@@ -487,11 +551,11 @@ export default function piBearingsExtension(
     lastTurnEvent = turnEvent;
     pi.events?.emit?.("pi:bearings:turn", turnEvent);
 
-    if (!shouldEmitCapsule(snapshot, lastEmittedRegime, lastCapsuleAtMs)) {
+    if (!shouldEmitCapsule(snapshot, lastEmittedRegime, lastCapsuleAtMs, config.resumeGapThresholdMs)) {
       return undefined;
     }
 
-    const capsuleText = formatBearingsCapsule(snapshot);
+    const capsuleText = formatBearingsCapsule(snapshot, config.resumeGapThresholdMs);
     causality.consumePendingSlowTools();
     lastEmittedRegime = computeCapsuleRegimeKey(snapshot);
     lastCapsuleAtMs = nowMs;
@@ -512,6 +576,7 @@ export default function piBearingsExtension(
   });
 
   pi.on("cache_warming_decision", async (event) => {
+    if (!config.cacheWarmingConditioning) return undefined;
     return presence.evaluateCacheWarming(event, now());
   });
 

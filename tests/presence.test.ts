@@ -214,5 +214,41 @@ describe("PresenceTracker", () => {
         triggerSender: "graphite@consulate",
       });
     });
+
+    it("rolls back synthetic keystroke bursts on non-human user turns while preserving real keystrokes across async custom turns", () => {
+      let clock = 1_000_000;
+      const tracker = new PresenceTracker({ now: () => clock });
+
+      // Real human keystroke + prompt at t=1_000_000
+      tracker.observeTerminalInput("hello");
+      tracker.recordInputEvent({ source: "interactive", text: "hello" });
+      tracker.resolveTurnOrigin({ messageType: "user", promptText: "hello", mode: "tui" });
+      expect(tracker.getLastKeystrokeAgeMs(clock)).toBe(0);
+
+      // 3 hours pass; external automation injects a peer wake via terminal keystrokes
+      clock += 3 * 60 * 60_000;
+      tracker.observeTerminalInput("[wake from peer] check status");
+      tracker.recordInputEvent({ source: "interactive", text: "[wake from peer] check status" });
+      tracker.resolveTurnOrigin({
+        messageType: "user",
+        promptText: "[wake from peer] check status",
+        mode: "tui",
+      });
+
+      // Synthetic keystrokes MUST be rolled back to the 3h-old human keystroke!
+      expect(tracker.getLastKeystrokeAgeMs(clock)).toBe(3 * 60 * 60_000);
+
+      // Human starts typing in the editor, and an async_callback custom turn fires concurrently
+      clock += 60_000;
+      tracker.observeTerminalInput("drafting...");
+      tracker.resolveTurnOrigin({
+        messageType: "custom",
+        promptText: "background job completed",
+        mode: "tui",
+      });
+
+      // Real keystroke in the editor MUST NOT be erased by an async custom turn
+      expect(tracker.getLastKeystrokeAgeMs(clock)).toBe(0);
+    });
   });
 });

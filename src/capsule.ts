@@ -77,6 +77,7 @@ export function shouldEmitCapsule(
   snapshot: BearingsSnapshot,
   lastEmittedRegime: CapsuleRegimeKey | undefined,
   lastCapsuleAtMs: number | null,
+  resumeGapThresholdMs: number = RESUME_GAP_THRESHOLD_MS,
 ): boolean {
   if (snapshot.mode === "verbose") {
     return true;
@@ -84,7 +85,7 @@ export function shouldEmitCapsule(
   if (!lastEmittedRegime || lastCapsuleAtMs === null) {
     return true;
   }
-  if (snapshot.resumeGapMs !== null && snapshot.resumeGapMs >= RESUME_GAP_THRESHOLD_MS) {
+  if (snapshot.resumeGapMs !== null && snapshot.resumeGapMs >= resumeGapThresholdMs) {
     return true;
   }
   if (snapshot.queuedBeforePrevEndMs !== null) {
@@ -147,7 +148,10 @@ function formatServiceTierPart(serviceTier: PiServiceTierStateSnapshot): string 
  * Format the append-only hidden model-facing `[bearings: ...]` capsule.
  * Strictly monochrome/plain-text, zero seat/personal names, zero emoji.
  */
-export function formatBearingsCapsule(snapshot: BearingsSnapshot): string {
+export function formatBearingsCapsule(
+  snapshot: BearingsSnapshot,
+  resumeGapThresholdMs: number = RESUME_GAP_THRESHOLD_MS,
+): string {
   const segments: string[] = [];
 
   const triggerText = snapshot.triggerSender
@@ -161,7 +165,7 @@ export function formatBearingsCapsule(snapshot: BearingsSnapshot): string {
         ? `human_idle=${formatDurationCompact(snapshot.humanIdleMs)}`
         : "human_idle=none",
     );
-  } else if (snapshot.resumeGapMs !== null && snapshot.resumeGapMs >= RESUME_GAP_THRESHOLD_MS) {
+  } else if (snapshot.resumeGapMs !== null && snapshot.resumeGapMs >= resumeGapThresholdMs) {
     segments.push(`resumed_after=${formatDurationCompact(snapshot.resumeGapMs)}`);
   }
 

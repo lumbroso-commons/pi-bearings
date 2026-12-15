@@ -96,7 +96,7 @@ export interface CausalityTrackerOptions {
  */
 export class CausalityTracker {
   private readonly now: () => number;
-  private readonly slowToolThresholdMs: number;
+  private slowToolThresholdMs: number;
 
   private lastAssistantMessageTs: number | null = null;
   private lastAssistantEndMs: number | null = null;
@@ -118,6 +118,12 @@ export class CausalityTracker {
   constructor(options: CausalityTrackerOptions = {}) {
     this.now = options.now ?? (() => Date.now());
     this.slowToolThresholdMs = options.slowToolThresholdMs ?? SLOW_TOOL_THRESHOLD_MS;
+  }
+
+  setSlowToolThresholdMs(ms: number): void {
+    if (Number.isFinite(ms) && ms >= 0) {
+      this.slowToolThresholdMs = ms;
+    }
   }
 
   resetSession(): void {
@@ -311,7 +317,11 @@ export class CausalityTracker {
           ? Math.max(0, nowMs - startMs)
           : undefined;
 
-    if (durationMs === undefined || durationMs < this.slowToolThresholdMs) {
+    if (
+      this.slowToolThresholdMs === 0 ||
+      durationMs === undefined ||
+      durationMs < this.slowToolThresholdMs
+    ) {
       return null;
     }
 

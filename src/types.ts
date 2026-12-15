@@ -56,6 +56,7 @@ export interface BearingsTurnEvent {
   humanIdleMs: number | null;
   paneAttached: boolean | null;
   terminalFocused: boolean | null;
+  lastKeystrokeAgeMs: number | null;
   queuedBeforePrevEndMs: number | null;
   activeDeadline: BearingsDeadline | null;
   timestamp: number;

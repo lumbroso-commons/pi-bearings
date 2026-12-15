@@ -43,6 +43,7 @@ export function createMockPiHarness(
     mode?: ExtensionContext["mode"];
     hasUI?: boolean;
     sessionId?: string;
+    cwd?: string;
     initialEntries?: SessionEntry[];
   } = {},
 ): MockPiHarness {
@@ -59,6 +60,7 @@ export function createMockPiHarness(
   let mode: ExtensionContext["mode"] = options.mode ?? "tui";
   let hasUI = options.hasUI ?? true;
   const sessionId = options.sessionId ?? "test-session-001";
+  const cwd = options.cwd ?? "/tmp/pi-bearings-test";
   let entrySeq = 1;
 
   let execImpl: (
@@ -78,7 +80,7 @@ export function createMockPiHarness(
     get hasUI() {
       return hasUI;
     },
-    cwd: "/tmp/pi-bearings-test",
+    cwd,
     model: undefined,
     scopedModels: [],
     signal: undefined,

@@ -17,7 +17,7 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
 `pi-bearings` restores shared situational common ground in both directions:
 
 1. **Direction of Origin (`trigger_source`)**: Distinguishes `human_interactive` from `peer_wake`, `async_callback`, `rpc_or_cron`, and `headless_print` — accepting structured trigger claims over `pi.events` (`pi:bearings:trigger`, `protocol: 1`) so inter-agent orchestrators never need string-scraping hacks.
-2. **Range & Presence (`human_idle` + `pane`)**: Tracks true elapsed time since the **human** last spoke (never reset by automated wakes) alongside live terminal focus (`DECSET 1004`) and `tmux` client attachment (`#{client_attached}:#{window_active}`), conditioning Pi's `cache_warming_decision` hook on real presence.
+2. **Range & Presence (`human_idle` + `pane`)**: Tracks true elapsed time since the **human** last spoke (never reset by automated wakes) alongside live terminal focus (`DECSET 1004`), filtered live keystrokes (rolling back injected automation bursts), and `tmux` client/session attachment (`#{session_attached}:#{client_attached}:#{window_active}`), conditioning Pi's `cache_warming_decision` hook on real presence.
 3. **Stream Causality (`Written at ...` + Mid-Stream Overlap)**:
    - *Model → Human*: Monochrome, zero-emoji footer badge (`Written at 14:32:08 (4m ago) ·`) via `ctx.ui.setStatus`, keeping Pi's built-in footer 100% intact.
    - *Human → Model*: Exact overlap provenance when a human queues a message mid-stream (`queued at 00:33:00 — 6s BEFORE your preceding reply finished streaming`).
@@ -37,13 +37,40 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
 
 ---
 
+## Optional Configuration (`bearings.json`)
+
+`pi-bearings` works out of the box with zero configuration. To customize defaults globally or per project, create `~/.pi/agent/bearings.json` (or `$PI_CODING_AGENT_DIR/bearings.json`) and/or `<project>/.pi/bearings.json`:
+
+```json
+{
+  "mode": "quiet",
+  "footerStatus": true,
+  "cacheWarmingConditioning": true,
+  "slowToolThresholdMs": 2000,
+  "resumeGapThresholdMs": 900000,
+  "awayStopUnfocusedMs": 300000,
+  "awayStopIdleMs": 900000,
+  "triggerPatterns": [
+    { "pattern": "^\\[ci-bot(?:\\s+from\\s+([^\\]]+))?\\]", "kind": "async_callback" }
+  ]
+}
+```
+
+- `mode`: `"quiet"` (emit capsules on regime transitions & 15m heartbeats) or `"verbose"` (every turn).
+- `footerStatus`: set `false` to hide the `Written at ...` footer status badge.
+- `cacheWarmingConditioning`: set `false` to leave Pi's default `cache_warming_decision` untouched.
+- `slowToolThresholdMs`: minimum wall-clock tool duration in ms to surface in `slow_tools=` (`0` disables).
+- `triggerPatterns`: custom regex matchers (`kind`: `"peer_wake" | "async_callback" | "rpc_or_cron" | "headless_print"`; optional capture group 1 populates `triggerSender`).
+
+---
+
 ## Zero-Dependency Ecosystem Interoperability (`protocol: 1`)
 
 `pi-bearings` is the **Sensor** alongside [`pi-gear`](https://github.com/lumbroso-commons/pi-gear) (the inference cost/time **Actuator**) and [`pi-tribune`](https://github.com/lumbroso-commons/pi-tribune) (permission **Thresholds** & Intent Co-Pilot):
 
-- **Emits `pi:bearings:turn` (`protocol: 1`)**: Broadcasts `{ triggerSource, triggerSender, humanIdleMs, paneAttached, terminalFocused, queuedBeforePrevEndMs, activeDeadline }` to `pi-gear` (autonomous night-shift `slow`/`flex` downshifts), `pi-tribune` (`<user_channel>` delegation coherence), and adaptive timed/async question queues.
+- **Emits `pi:bearings:turn` (`protocol: 1`)**: Broadcasts `{ triggerSource, triggerSender, humanIdleMs, paneAttached, terminalFocused, lastKeystrokeAgeMs, queuedBeforePrevEndMs, activeDeadline }` (and replies immediately to `pi:bearings:query`) for `pi-gear` (autonomous night-shift `slow`/`flex` downshifts), `pi-tribune` (`<user_channel>` delegation coherence), and adaptive timed/async question queues.
 - **Subscribes to `pi:service-tier:state` (`protocol: 1`)**: Passively folds `pi-gear`'s `{ requestedTier, baselineTier, setter }` into one unified `[bearings: ...]` capsule when `pi-gear` is installed (`dependencies: {}`).
-- **Listens on `pi:bearings:trigger` (`protocol: 1`)**: Allows inter-agent transports (such as `pi-pneumatic`) to register structured turn triggers with zero string coupling.
+- **Listens on `pi:bearings:trigger` & `pi:bearings:human-active` (`protocol: 1`)**: Allows inter-agent transports, webhooks, and interactive TUI modals (such as slash-command overlays that bypass `InputEvent`) to register structured turn triggers or human activity cleanly with zero string coupling.
 
 ---
 
