@@ -1,0 +1,56 @@
+{
+  "name": "pi-bearings",
+  "version": "0.1.0",
+  "description": "Situational bearings for Pi: who triggered the turn, whether a human is present, true idle time, shared deadlines, stream causality.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Jérémie Lumbroso",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lumbroso-commons/pi-bearings.git"
+  },
+  "homepage": "https://github.com/lumbroso-commons/pi-bearings#readme",
+  "bugs": {
+    "url": "https://github.com/lumbroso-commons/pi-bearings/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "pi-coding-agent",
+    "situational-awareness",
+    "temporal-grounding",
+    "presence",
+    "mixed-initiative",
+    "prompt-caching"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "files": [
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=1.0.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "^1.8.0",
+    "@earendil-works/pi-coding-agent": "^1.8.0",
+    "@earendil-works/pi-tui": "^1.8.0",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

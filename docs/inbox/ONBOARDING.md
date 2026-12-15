@@ -1,7 +1,6 @@
 # Crew Onboarding — read this first if you've been recruited
 
-Welcome to **⟦PROJECT-NAME⟧** — ⟦PROJECT-ONE-LINER⟧ <!-- one line: what this
-project is and who the human collaborator(s) are -->.
+Welcome to **`pi-bearings`** — situational bearings, presence awareness, and temporal grounding for the Pi coding agent (*"The transcript is timeless. The turn never is."*), built by Jérémie Lumbroso and his AI crew under `lumbroso-commons`.
 
 This document captures **80% of what every seat needs to know** so per-recruit
 briefs can be short deltas (name, color, mission). Fill the bracketed
@@ -60,8 +59,7 @@ the tmux hive.
 
 ## 1. What this project is
 
-⟦PROJECT-GOAL⟧ <!-- 1-3 sentences: the goal, the repo's role (product repo?
-coordination layer?), where implementation happens; same token as CLAUDE.md's -->
+`lumbroso-commons/pi-bearings` — a zero-dependency Pi coding-agent package giving both the model and the human outside-the-token-stream situational bearings: who triggered the turn, whether a human is present/focused, true human idle time, shared deadlines, bidirectional stream causality, and the `pi:bearings:turn` (`protocol: 1`) ecosystem sensor bus.
 
 **Read first**, in order:
 1. `CLAUDE.md` — directives, project context, workflow

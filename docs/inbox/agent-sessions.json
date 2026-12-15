@@ -7,7 +7,19 @@
     "base_dir": "~/.claude/projects"
   },
   "_colors_in_use": {
-    "_comment": "Optional but recommended: track seat colors to avoid collisions. Claude Code's /color command accepts: red, blue, green, yellow, purple, orange, pink, cyan, default."
+    "_comment": "Optional but recommended: track seat colors to avoid collisions. Claude Code's /color command accepts: red, blue, green, yellow, purple, orange, pink, cyan, default.",
+    "cyan": "graphite (#1F6E7A)"
+  },
+  "_hive_identifier": "pi-bearings",
+  "_hive_display_name": "Pi Bearings",
+  "_hive_repository": "https://github.com/lumbroso-commons/pi-bearings",
+  "_federation": {
+    "connected": [
+      "~/Programming/consulate",
+      "~/Programming/pi-gear",
+      "~/Programming/pi-tribune",
+      "~/Programming/adrs4ai/initial-meta-repository/subprojects/pneumatic"
+    ]
   },
   "_global": {
     "_comment": "Optional defaults for `just launch`'s claude invocation; per-seat settings override. Global-only (no per-seat form): agents, remote_control_session_name_prefix. Anything unset is omitted from the command (Claude's own defaults apply).",
@@ -19,7 +31,9 @@
   "groups": {
     "_comment": "Role-based groups for inbox addressing. `just broadcast <from> <slug> [group]` writes a -to-<group>- brief; `just wait-for-brief <alias>` wakes on briefs addressed to any group the alias belongs to. Members are alias keys from 'aliases' below (validated by `just groups`).",
     "crew": {
-      "members": [],
+      "members": [
+        "graphite"
+      ],
       "description": "All active participants. Broadcasts addressed to 'crew' wake every seat. Add alias keys to 'members' as seats register."
     }
   },
@@ -70,6 +84,39 @@
         "busy_marker": "esc to interrupt",
         "prompt_prefix": "\u00bb"
       }
+    },
+    "graphite": {
+      "uuid": "01a2485c-f442-7608-83a0-6d7d2f6d2374",
+      "project_dir": "~/Programming/consulate",
+      "uuid_note": "Cross-registered pointer (pneumatic ADR-0012) to Graphite 4's resident session in ~/Programming/consulate.",
+      "role": "Graphite 4 — founding Gemini 4 Carbon cross-hive coordinator and architect of pi-bearings.",
+      "display_name": "Graphite 4",
+      "color": "cyan",
+      "model": "openrouter/google/gemini-4-carbon",
+      "registered": "2026-12-15",
+      "settings": {
+        "color_hex": "#1F6E7A",
+        "context_budget": 1048576,
+        "substrate_backstop": "off"
+      },
+      "harness": {
+        "kind": "pi",
+        "session_glob": "~/.pi/agent/sessions/--Users-jlumbroso-Programming-consulate--/*_{uuid}.jsonl",
+        "busy_marker": " Working ──",
+        "hr_box": true,
+        "launch_cmd": [
+          "pi",
+          "--session-id",
+          "{uuid}",
+          "--model",
+          "{model}"
+        ]
+      },
+      "read_order": [
+        "CLAUDE.md",
+        "docs/inbox/ONBOARDING.md",
+        "docs/adr/0001-founding-scope-situational-bearings-cache-safe-tail-capsules-and-ecosystem-event-bus.md"
+      ]
     }
   }
 }

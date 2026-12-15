@@ -1,19 +1,9 @@
 # CLAUDE.md - Project Guidance
 
-> **Instantiating this template?** Placeholders look like ⟦THIS⟧ — fill-and-delete
-> each one (grep-proof on purpose; `just instantiate-check` reports which remain
-> and passes only when none do). Square-bracket text elsewhere is either a
-> per-document mold slot (filled at each mint, not at birth) or the frozen
-> dialogue placeholder `[Fill this in]` — never convert those. *(This note is
-> visible text, not an HTML comment, because the harness strips block comments
-> from the CLAUDE.md it serves at session start — a cold instantiator proved the
-> instructions were sitting exactly where their audience could not see them.
-> Delete this block when instantiation is done.)*
-
-- **Project**: ⟦PROJECT-NAME⟧
-- **Human**: ⟦HUMANS⟧
-- **AI**: ⟦AI-SEATS⟧ <!-- with the crew layer, the roster lives in docs/inbox/agent-sessions.json; name the coordinator seat here -->
-- **Last Updated**: ⟦LAST-UPDATED⟧
+- **Project**: `pi-bearings` — Situational bearings for the Pi coding agent (*"The transcript is timeless. The turn never is."*, Mint 5 Strike №167)
+- **Human**: Jérémie Lumbroso
+- **AI**: **Graphite 4** (`openrouter/google/gemini-4-carbon`, cross-hive coordinator); full roster in `docs/inbox/agent-sessions.json`
+- **Last Updated**: 2026-12-15 (founding)
 
 ---
 
@@ -98,15 +88,15 @@ Tests should:
 **RUN THIS PROJECT'S VERIFICATION GATE BEFORE EVERY COMMIT**
 
 Before serving any change:
-1. Run the project's verification gate: ⟦VERIFICATION-GATE⟧ <!-- test suite, build, linter, or a combination; e.g. `npm test`, `uv run pytest`, `hugo && bin/check` -->
+1. Run the project's verification gate: `npm run typecheck && npm test`
 2. Fix any failures before committing
 3. Never serve changes with a failing gate
 
-**Why**: ⟦GATE-WHY⟧ <!-- state what this project's gate actually catches — real classes of bug, real numbers if you have them. A directive that names a real gate gets followed; an unfollowable one teaches every seat that directives are decorative, and that lesson generalizes. -->
+**Why**: Catches TypeScript SDK drift, prompt-cache prefix-rewrite regressions (ensuring append-only `before_agent_start` `display: false` capsules never fold historical system/tool records or invalidate encrypted `thinking` bindings), `trigger_source` & `human_idle` calculation bugs across peer wakes, and Strike №150 UI-copy hygiene.
 
 **Process**:
 ```bash
-⟦VERIFICATION-GATE⟧            # Must be green before commit
+npm run typecheck && npm test  # Must be green before commit
 git add <explicit paths>       # never -A: stage by path, commit by pathspec — see CONVENTIONS.md, shared-worktree awareness
 git commit -m "..." -- <paths>
 ```
@@ -256,10 +246,10 @@ If the script was successfully used, append as comments how, and what the outcom
 ## Project Context
 
 ### What we're building:
-⟦PROJECT-GOAL⟧ <!-- 1-3 sentences; same token as ONBOARDING's — one text serves both -->
+`lumbroso-commons/pi-bearings` — a zero-dependency Pi coding-agent package giving both the model and the human outside-the-token-stream situational bearings: who triggered the turn (`human_interactive` vs. `peer_wake` vs. `async_callback` vs. `rpc`/`cron`), whether a human is attached/focused (`DECSET 1004` + `tmux`), true human idle time, shared `/bearings deadline` horizons & human rhythms, bidirectional stream causality (`Written at HH:MM:SS (age) ·` + mid-stream queue overlap), and the `pi:bearings:turn` (`protocol: 1`) ecosystem sensor bus for `pi-gear`, `pi-tribune`, `pi-pneumatic`, and our Timed/Async Question Queue sibling.
 
 ### Current focus:
-⟦CURRENT-FOCUS⟧
+Implementing Milestone 1 (`ADR-0001`): cache-safe append-only `[bearings: ...]` capsules, `Written at ...` footer status, mid-stream queue causality, `/bearings` (`status | deadline | quiet | verbose`), `cache_warming_decision` focus conditioning, and `pi:bearings:turn` / `pi:bearings:trigger` (`protocol: 1`) event interop.
 
 ### Key decisions made:
 *(List ADRs here as they land, e.g. `- Auth approach — see docs/adr/0001-*.md`. Empty at birth is healthy.)*
