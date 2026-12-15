@@ -241,4 +241,39 @@ describe("pi-bearings extension end-to-end", () => {
     });
     expect(JSON.stringify(ctxTurnKPlus1.messages[2])).toBe(turnKSteerJson);
   });
+
+  describe("Regression tests", () => {
+    it("reflects mid-turn focus-out (\\x1b[O) and deadline updates immediately on pi:bearings:query", async () => {
+      // Bug: pi:bearings:query previously spread ...lastTurnEvent from turn start,
+      // returning stale terminalFocused / activeDeadline when queried mid-turn by pi-soundings.
+      let clock = new Date(2026, 11, 15, 16, 0, 0).getTime();
+      const h = createMockPiHarness({ now: () => clock, env: {}, sessionId: "sess-query-fresh" });
+
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+      h.sendTerminalInput("\x1b[I"); // focused at turn start
+
+      await h.fire("input", { type: "input", text: "run long task", source: "interactive" });
+      await h.fire("before_agent_start", {
+        type: "before_agent_start",
+        messageType: "user",
+        prompt: "run long task",
+        systemPrompt: "S",
+        systemPromptOptions: {},
+      });
+
+      // Mid-turn: human unfocuses terminal and sets a deadline
+      clock += 90_000;
+      h.sendTerminalInput("\x1b[O");
+      await h.runCommand("bearings", 'deadline +30m "evening sync"');
+
+      h.emitBus("pi:bearings:query", { protocol: 1, requester: "pi-soundings" });
+      const turnEvents = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+      const fresh = turnEvents[turnEvents.length - 1]?.data as any;
+
+      expect(fresh.terminalFocused).toBe(false);
+      expect(fresh.humanIdleMs).toBe(90_000);
+      expect(fresh.activeDeadline?.label).toBe("evening sync");
+      expect(fresh.timestamp).toBe(clock);
+    });
+  });
 });

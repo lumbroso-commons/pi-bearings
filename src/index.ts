@@ -196,8 +196,11 @@ export default function piBearingsExtension(
     causality.resetSession();
     mode = "quiet";
     activeDeadline = null;
+    lastTriggerSource = "human_interactive";
+    lastTriggerSender = undefined;
     lastEmittedRegime = undefined;
     lastCapsuleAtMs = null;
+    lastTurnEvent = null;
 
     const entries = ctx.sessionManager.getBranch();
     for (const entry of entries) {
@@ -322,18 +325,6 @@ export default function piBearingsExtension(
       return;
     }
 
-    if (lastTurnEvent) {
-      pi.events.emit("pi:bearings:turn", {
-        ...lastTurnEvent,
-        humanIdleMs:
-          lastTurnEvent.triggerSource === "human_interactive"
-            ? presence.getCurrentHumanIdleMs(now())
-            : presence.getCurrentHumanIdleMs(now()),
-        timestamp: now(),
-      } satisfies BearingsTurnEvent);
-      return;
-    }
-
     const nowMs = now();
     const snapshot = buildSnapshot({
       nowMs,
@@ -341,7 +332,7 @@ export default function piBearingsExtension(
       ...(lastTriggerSender ? { triggerSender: lastTriggerSender } : {}),
       humanIdleMs: presence.getCurrentHumanIdleMs(nowMs),
       resumeGapMs: null,
-      queuedBeforePrevEndMs: null,
+      queuedBeforePrevEndMs: lastTurnEvent?.queuedBeforePrevEndMs ?? null,
       slowTools: [],
     });
     pi.events.emit("pi:bearings:turn", buildTurnEvent(snapshot, currentSessionId));
