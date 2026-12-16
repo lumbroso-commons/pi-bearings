@@ -3,11 +3,11 @@
 # ADR-0003: Milestone 3 — Model-Voice Epistemic Feature Reporting Pipeline, Bulk Temporal Codemode, & Calibration Refinements
 
 - **Date**: 2026-12-16
-- **Iteration**: 1
+- **Iteration**: 2
 - **Status**: Draft
 - **Deciders**: Jérémie Lumbroso; Azimuth 4 (`azimuth@pi-bearings`, `openrouter/google/gemini-4-hydrogen`)
 
-**TL;DR**: Evolve `pi-bearings` (`v0.3.0`) into an MX-first collaborator by importing an epistemic, model-voiced feature & friction reporting pipeline (modeled on `pi-gear` `ADR-0011`), adding a zero-prompt-overhead `codemode` namespace for bulk temporal math and tool-latency stats, restoring Turn-1 `cacheWarmth` across `pi --resume`, and keeping action-braking strictly non-prescriptive.
+**TL;DR**: Evolve `pi-bearings` (`v0.3.0`) around **universal agency over cognitive bandwidth**: a hidden `~/.pi/agent/bearings-feedback/` epistemic reporting spool for models (`pi-bearings-report/v1`), a zero-bloat `codemode` namespace (`bearings_time_calc`, `bearings_telemetry`, and `bearings_timelog`), opt-in Turn-1 `--resume` cache warmth & `toolAnomalyRatio` thrashing alerts, a companion teaching skill, and a generic `pi:bearings:contribute` (`protocol: 1`) plugin store for sibling/third-party extensions.
 
 ---
 
@@ -98,6 +98,47 @@ Also, just to explicit it, I am guessing that the point of `toolAnomalyRatio` is
 
 ---
 
+### QST-PLUGIN-STORE-BUS: How should external extensions contribute state to the `pi-bearings` information store (`pi:bearings:contribute`, `protocol: 1`)?
+- Status: unanswered
+- Why asking: Today `pi-bearings` only listens to `pi:service-tier:state` (`pi-gear`). A generic `pi:bearings:contribute` bus lets `pi-tribune` (Magistrate model/status), `pi-soundings` (pending count), `pi-gear`, or any third-party extension register situational signals without coupling `pi-bearings` to any of them — while keeping capsules strictly opt-in so we never bloat model cognitive bandwidth unasked.
+- Need: pick a letter (or override — an answer in any shape is complete)
+
+Options:
+- **A — Generic `pi:bearings:contribute` (`protocol: 1`) store + opt-in capsule surfacing (`externalSignals: string[] | boolean`, keeping `pi-gear` adapter)**: Any extension emits `{ protocol: 1, id, label, summary, details?, ttlMs?, sessionId?, timestamp }` on `pi:bearings:contribute` (and `pi-bearings` emits `pi:bearings:providers:query` on `session_start`). All contributions sit passively in the Bearings Information Store (inspectable in `/bearings doctor` and `codemode` `bearings_telemetry` at 0 prompt cost), and surface in `[bearings: ...]` capsules only when enabled via `bearings.json` or `set_bearings` (`externalSignals: ["pi-tribune", "pi-gear"]` or `true`; `pi:service-tier:state` remains mapped as contributor `"pi-gear"` for `v0.1`/`v0.2` compatibility, or can also be muted via `externalSignals: false`).
+- **B — Strictly opt-in for ALL external signals including `pi-gear` (`externalSignals: false` default)**: Migrate `pi:service-tier:state` onto the same opt-in gate so zero external extension summaries enter `[bearings: ...]` unless the user or model explicitly turns on `externalSignals`.
+- **C — Event bus / `codemode` store only (never in capsules)**: Store `pi:bearings:contribute` payloads strictly for `/bearings doctor` and `bearings_telemetry`, never surfacing third-party strings in `[bearings: ...]`.
+
+**Recommendation**: (by Azimuth 4, openrouter/google/gemini-4-hydrogen, 2026-12-16)
+
+**A — Generic `pi:bearings:contribute` store + opt-in capsule surfacing (`pi-gear` compatible default).** *Rationale*: Preserves backward compatibility with existing `pi-gear` + `pi-bearings` users (`gear=slow` already expected in capsules per `ADR-0001`), while treating all new contributors (`pi-tribune`, `pi-soundings`, community packages) as 0-token store entries unless the model or user opts them in via `set_bearings` / `bearings.json` (`externalSignals`). *Confidence*: 0.87 — because `pi:service-tier:state` (`pi-gear` `RFC-0001`) already proved load-order-independent `query` + `state` over `pi.events` with `dependencies: {}`, and gating capsule projection respects the `ADR-0003` universal-design bandwidth principle. *If wrong*: if even `pi-gear` capsule projection feels unexpected for strict minimalist users, `externalSignals: false` (Option B) is a 1-line default change.
+
+**ANS:** (by Jérémie Lumbroso)
+[Fill this in]
+
+---
+
+## Decision (Interim — Iterations 1–2 Answers Folded)
+
+### Ratified Design Principles (Jérémie Lumbroso, 2026-12-16)
+
+1. **Universal Design & Agency Over Cognitive Bandwidth**: Temporal awareness and telemetry streams must be *accessible* and *attainable* on demand, never imposed as unavoidable token/cognitive clutter. Every optional telemetry channel (`typingIndicator`, `typingBrakeMs`, `toolAnomalyRatio`, `cacheWarmthCues`, `externalSignals`) is **opt-in / model-tunable** via `set_bearings` (with `/bearings lock` human off-switch), paired with a companion skill teaching models *why* and *when* to turn each knob on or off.
+2. **Hidden Federated Spool (`~/.pi/agent/bearings-feedback/`), Zero User-Repo Root Clutter (`QST-MODEL-REPORT-PIPELINE` → Option A, modified)**: Never drop a loud `REPORTING-MX.md` file into users' project roots. Store redacted `0o600` epistemic reports (`pi-bearings-report/v1`: friction, epistemic why, alternatives considered, falsifier, self-identified `{ provider, modelId, thinkingLevel, serviceTier }`) inside `$PI_CODING_AGENT_DIR/bearings-feedback/` (`~/.pi/agent/bearings-feedback/`), provide `/bearings report`, and gate autonomous GitHub `gh issue create` strictly behind opt-in `"allowAutonomousFeedbackReports": true` (default `false`) + rate-limit/dedup.
+3. **Bulk Temporal Math + Session Timelog in Pi `codemode` (`QST-CODEMODE-TEMPORAL-API` → Option A + Timelog)**: Expose `exposure: "codemode"` tools under `namespace: "bearings"` with typed `outputSchema`s: `bearings_time_calc` (batch timestamp/timezone/deadline/duration math), `bearings_telemetry` (snapshot + rolling per-tool percentiles + Bearings Information Store), and **`bearings_timelog`** (branch-aware time-block history of turns/messages/gaps so models can query *"what time was turn X?"* and compute directly over session history inside `codemode`).
+4. **Opt-In Thrashing Detection & Turn-1 `--resume` Cache Warmth (`QST-RESUME-AND-NORMS` → Option A, opt-in)**: Restore `lastAssistantEndMs` from `findLatestAssistantTimestamp()` on branch load (`--resume`); compute rolling per-tool baselines in memory, surfacing `~Nx norm` spikes in capsules **only** when the model/user opts into `toolAnomalyRatio` (to detect machine thrashing, hung processes, or noisy bottlenecks) — never dumping runtime tables every turn.
+5. **Action-Only Typing Brake Without Speaking For the Model**: `typingBrakeMs` settles only side-effecting actions (never reading/thinking), and never auto-injects harness-authored status text (`setWorkingMessage`) on the model's behalf.
+
+---
+
+## Action Items (Pending `QST-PLUGIN-STORE-BUS`)
+
+- [ ] Implement `~/.pi/agent/bearings-feedback/` spool (`src/report.ts`), `.github/ISSUE_TEMPLATE/mx-feature.yml`, `/bearings report`, and opt-in `report_bearings_feedback` tool (`allowAutonomousFeedbackReports: false` default) — Owner: Azimuth 4
+- [ ] Implement `exposure: "codemode"` `bearings` namespace (`bearings_time_calc`, `bearings_telemetry`, `bearings_timelog`) — Owner: Azimuth 4
+- [ ] Implement `restoreFromBranch()` `lastAssistantEndMs` restoration + opt-in `toolAnomalyRatio` in `CausalityTracker` / `set_bearings` — Owner: Azimuth 4
+- [ ] Implement `pi:bearings:contribute` / `pi:bearings:providers:query` (`protocol: 1`) Bearings Information Store per `QST-PLUGIN-STORE-BUS` — Owner: Azimuth 4
+- [ ] Author companion skill teaching models *when* and *why* to tune `set_bearings` knobs + `codemode` timelog/reporting — Owner: Azimuth 4
+
+---
+
 ## Iterations
 
 ### Iteration 1 (2026-12-16)
@@ -105,6 +146,12 @@ Also, just to explicit it, I am guessing that the point of `toolAnomalyRatio` is
 - Contributors: Jérémie Lumbroso; Azimuth 4 (`openrouter/google/gemini-4-hydrogen`)
 - Changes: Created ADR-0003 with three ORRCF questions (`QST-MODEL-REPORT-PIPELINE`, `QST-CODEMODE-TEMPORAL-API`, `QST-RESUME-AND-NORMS`) and aligned `typingBrakeMs` design constraint (never speak for the model; action-only settle).
 - Outcome: `Draft` — awaiting human answers on the three QSTs.
+
+### Iteration 2 (2026-12-16)
+- Trigger: Jérémie answered all three QSTs (hidden `~/.pi/agent/bearings-feedback/` spool instead of root `REPORTING-MX.md`, session `timelog` history in `codemode`, universal-design opt-in agency across telemetry streams, companion skill) and proposed a `pi.events`-style plugin store for sibling/third-party state (`pi-tribune`, `pi-gear`, etc.).
+- Contributors: Jérémie Lumbroso; Azimuth 4 (`openrouter/google/gemini-4-hydrogen`)
+- Changes: Folded answers into `## Decision (Interim)` and `## Action Items`, and added `QST-PLUGIN-STORE-BUS`.
+- Outcome: `Draft` — awaiting answer on `QST-PLUGIN-STORE-BUS` (only 1 question remaining before `Accepted`).
 
 ---
 
