@@ -99,7 +99,7 @@ Also, just to explicit it, I am guessing that the point of `toolAnomalyRatio` is
 ---
 
 ### QST-PLUGIN-STORE-BUS: How should external extensions contribute state to the `pi-bearings` information store (`pi:bearings:contribute`, `protocol: 1`)?
-- Status: unanswered
+- Status: answered
 - Why asking: Today `pi-bearings` only listens to `pi:service-tier:state` (`pi-gear`). A generic `pi:bearings:contribute` bus lets `pi-tribune` (Magistrate model/status), `pi-soundings` (pending count), `pi-gear`, or any third-party extension register situational signals without coupling `pi-bearings` to any of them — while keeping capsules strictly opt-in so we never bloat model cognitive bandwidth unasked.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -133,7 +133,7 @@ Options:
 *Confidence*: 0.9 — the rendering/record split and namespace-by-construction are the two most-paid-for laws in this seat's register, and the `label`/`key` specimen was verified against both documents today; 0.75 on `kind` over `clear: true` (either kills the ambiguity; the enum just ages better). *If wrong*: if namespaced rendering proves too wide for 64 chars in practice, the fallback is provider-prefix only on collision with a first-party key — but then the reserved list exists after all, so measure first: the prefix costs ~8 chars and deletes a governance surface.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Sounds good exactly as recommended: Option A with Riddle & Graphite's refinements, plus `capsuleAtoms`, `humanPresent`, and mid-run `message_end` re-emit.
 
 ---
 

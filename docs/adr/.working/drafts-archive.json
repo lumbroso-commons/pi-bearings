@@ -134,5 +134,27 @@
     "source": "panel",
     "archivedAt": "2026-12-16T16:45:30.498Z",
     "reason": "promoted"
+  },
+  {
+    "key": "lumbroso-commons-pi-bearings:3::8a522c70c442::0",
+    "adrPath": "docs/adr/0003-milestone-3-model-voice-feature-reporting-pipeline-and-bulk-temporal-tooling.md",
+    "adrNumber": 3,
+    "questionText": "How should external extensions contribute state to the `pi-bearings` information store (`pi:bearings:contribute`, `protocol: 1`)?",
+    "draftText": "Sounds good exactly as recommended: Option A with Riddle & Graphite's refinements, plus `capsuleAtoms`, `humanPresent`, and mid-run `message_end` re-emit.",
+    "updatedAt": "2026-12-16T19:47:09.639Z",
+    "history": [
+      "Sounds good exactly as ",
+      "Sounds good exactly as recommended: Option A with Riddle & Graphite's refinements, plus capsuleAtoms, humanPresent, and mid-run message_end re-emit",
+      "Sounds good exactly as recommended: Option A with Riddle & Graphite's refinements, plus `capsuleAtoms, humanPresent, and mid-run message_end re-emit",
+      "Sounds good exactly as recommended: Option A with Riddle & Graphite's refinements, plus `capsuleAtoms`, humanPresent, and mid-run message_end re-emit",
+      "Sounds good exactly as recommended: Option A with Riddle & Graphite's refinements, plus `capsuleAtoms`, `humanPresent, and mid-run message_end re-emit",
+      "Sounds good exactly as recommended: Option A with Riddle & Graphite's refinements, plus `capsuleAtoms`, `humanPresent`, and mid-run message_end re-emit",
+      "Sounds good exactly as recommended: Option A with Riddle & Graphite's refinements, plus `capsuleAtoms`, `humanPresent`, and mid-run `message_end re-emit",
+      "Sounds good exactly as recommended: Option A with Riddle & Graphite's refinements, plus `capsuleAtoms`, `humanPresent`, and mid-run `message_end` re-emit"
+    ],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-16T19:47:20.150Z",
+    "reason": "promoted"
   }
 ]
