@@ -3,11 +3,11 @@
 # ADR-0002: Milestone 2 — General-User Situational Capabilities (Pre-Dispatch Typing Brake, Cache-TTL Horizon, & Rich Diagnostics)
 
 - **Date**: 2026-12-16
-- **Iteration**: 1
-- **Status**: Draft
+- **Iteration**: 2
+- **Status**: Accepted
 - **Deciders**: Jérémie Lumbroso; Azimuth 4 (`azimuth@pi-bearings`, `openrouter/google/gemini-4-hydrogen`)
 
-**TL;DR**: Expand `pi-bearings` beyond `v0.1.1` with three broadly useful, ecosystem-agnostic Pi capabilities grounded in our 1999–2026 survey (`agent-situational-awareness-survey.md`): a bounded pre-dispatch Human-Typing Brake on mutating tools, native `model.promptCache` TTL horizon sensing, and richer `/bearings doctor` + non-tmux environment diagnostics.
+**TL;DR**: Expand `pi-bearings` (`v0.2.0`) with maximal non-blocking telemetry (`editorDraft` typing indicator + `model.promptCache` warm/cold TTL cues), opt-in Human-Typing Brake (`typingBrakeMs: 0` by default), model-agency `set_bearings` parameter tuning (with `/bearings lock` human override), and `/bearings doctor` + non-`tmux` environment sensing.
 
 ---
 
@@ -111,6 +111,46 @@ OK, deferring to your recommendation, Option B, as it seems to be giving disting
 
 ---
 
+## Decision
+
+### Context
+We want `pi-bearings` Milestone 2 (`v0.2.0`) to deliver broadly useful situational awareness for all Pi users without imposing uninvited latency or hardcoding internal crew workflows. Following Jérémie's answers on `QST-TYPING-BRAKE`, `QST-CACHE-TTL-HORIZON`, and `QST-RICH-DIAGNOSTICS`, `pi-bearings` adopts a **telemetry-first, model-agency-with-human-lock** design.
+
+### Chosen Decisions
+
+1. **Opt-In Typing Brake + Non-Blocking Typing Indicator + `set_bearings` Model Agency (`QST-TYPING-BRAKE` → B + D + Model Agency)**:
+   - **Zero default friction**: `typingBrakeMs` defaults to `0` (disabled by default — `pi-bearings` never silently slows down tool churning uninvited). When enabled (`> 0`, bounded at `4000ms` max, abort-safe via `ctx.signal`, TUI-only, mutating tools only, gated on non-empty `ctx.ui.getEditorText()`), `tool_call` pauses briefly until active typing settles.
+   - **Maximal inbound telemetry & opt-in Typing Indicator (`typingIndicator`)**: Capture live editor-buffer presence (`editorDraftLength`, `lastKeystrokeAgeMs`) in `BearingsSnapshot` / `BearingsTurnEvent`. When `typingIndicator` is enabled (opt-in via `bearings.json` or `set_bearings`) and the user is actively typing in the editor while the model is mid-loop (`context_with_system` / `tool_result`), surface a non-blocking cue (*"User is currently typing in the editor (~N chars, last keystroke Xs ago) — do not stop what you are doing, just know a steering message may arrive shortly"*), strictly keeping historical turns byte-identical for KV-cache safety.
+   - **`set_bearings` tool + human lock (`lockModelOverrides` / `/bearings lock | unlock`)**: Give the model a clean, well-documented `set_bearings` tool to tune its own situational parameters (`mode`: `quiet | verbose`, `typingIndicator`: `boolean`, `typingBrakeMs`: `number`, `slowToolThresholdMs`: `number`, `cacheWarmthCues`: `boolean`) with a required `reason`, explaining in the tool schema *why* each knob helps different contexts/roles. Respect a human off-switch (`"lockModelOverrides": true` in `bearings.json` or `/bearings lock` / `/bearings unlock`), refusing model overrides whenever locked.
+2. **Prompt-Cache Warm/Cold TTL Horizon (`QST-CACHE-TTL-HORIZON` → Option A)**:
+   - Compute `cacheWarmth: "warm" | "cold" | "unknown"` and `cacheTtlSec: number | null` from `now - lastAssistantEndMs` against `ctx.model?.promptCache?.short` (never guessing when `promptCache` is omitted).
+   - Emit both fields on `pi:bearings:turn` unconditionally; include `cache=cold (>Xm)` in `[bearings: ...]` capsules when crossing into cold state (controllable via `cacheWarmthCues` in `bearings.json` / `set_bearings`).
+3. **Compact `/bearings` + Detailed `/bearings doctor` & Passive Multiplexer/SSH Sensing (`QST-RICH-DIAGNOSTICS` → Option B)**:
+   - Keep `/bearings` / `/bearings status` as a crisp 1-line summary toast; add `/bearings doctor` for the multi-line diagnostic panel (loaded `bearings.json` layers, lock state, `Written at` timestamps, `DECSET 1004` focus, multiplexer/SSH environment, active deadline, recent slow tools, `set_bearings` overrides).
+   - Passively detect `$SSH_CONNECTION`, `$STY` (GNU Screen), and `$ZELLIJ` alongside `$TMUX` with zero extra subprocesses.
+
+### Consequences
+- General Pi users get zero uninvited latency out of the box (`typingBrakeMs: 0`), full `protocol: 1` telemetry (`cacheWarmth`, `cacheTtlSec`, `lastKeystrokeAgeMs`, `editorDraftLength`), and `/bearings doctor`.
+- Models gain explicit self-calibration agency (`set_bearings`) analogous to `pi-gear`'s `set_gear`, balanced by an explicit human lock (`/bearings lock`).
+
+---
+
+## Action Items
+
+- [ ] Implement `cacheWarmth` / `cacheTtlSec` and passive `$SSH_CONNECTION` / `$STY` / `$ZELLIJ` environment sensing (`src/types.ts`, `src/presence.ts`, `src/capsule.ts`, `src/index.ts`) — Owner: Azimuth 4
+- [ ] Implement `typingIndicator`, opt-in bounded `typingBrakeMs` (`tool_call`), `set_bearings` tool, and `/bearings lock | unlock` + `lockModelOverrides` (`src/config.ts`, `src/index.ts`) — Owner: Azimuth 4
+- [ ] Implement `/bearings doctor` multi-line diagnostic readout (`src/capsule.ts`, `src/index.ts`) — Owner: Azimuth 4
+- [ ] Add comprehensive Vitest unit/integration tests (`tests/`) and update `README.md` / `CHANGELOG.md` for `v0.2.0` — Owner: Azimuth 4
+
+---
+
+## Validation
+
+- [x] Jérémie Lumbroso: Answered `QST-TYPING-BRAKE`, `QST-CACHE-TTL-HORIZON`, `QST-RICH-DIAGNOSTICS` (2026-12-16)
+- [x] Azimuth 4: Folded answers into Decision, Action Items, and `set_bearings` + `/bearings lock` design
+
+---
+
 ## Iterations
 
 ### Iteration 1 (2026-12-16)
@@ -118,6 +158,12 @@ OK, deferring to your recommendation, Option B, as it seems to be giving disting
 - Contributors: Azimuth 4 (`openrouter/google/gemini-4-hydrogen`)
 - Changes: Drafted ADR-0002 with three ORRCF questions (`QST-TYPING-BRAKE`, `QST-CACHE-TTL-HORIZON`, `QST-RICH-DIAGNOSTICS`).
 - Outcome: `Draft` — awaiting human answers on the three QSTs.
+
+### Iteration 2 (2026-12-16)
+- Trigger: Jérémie answered all three questions in `ADR-0002` (rejecting default-on brakes, adding non-blocking `typingIndicator`, `set_bearings` model agency, and `/bearings lock` human off-switch; ratifying Option A for cache TTL and Option B for `/bearings doctor`).
+- Contributors: Jérémie Lumbroso; Azimuth 4 (`openrouter/google/gemini-4-hydrogen`)
+- Changes: Processed all three answers, filled `## Decision`, `## Action Items`, `## Validation`, and transitioned status to `Accepted`.
+- Outcome: `Draft → Accepted` — ready for Milestone 2 (`v0.2.0`) implementation.
 
 ---
 

@@ -4,7 +4,7 @@ This note captures what the `pi-tribune` Tier-2 Magistrate currently cannot see 
 
 ## 1. Why the Magistrate Asks Unnecessary Clarifications Today
 
-The Magistrate evaluates a pending `tool_call` from `<verified_user_turns>`, `<worker_claim>`, and its read-only Witness Probes (`path_stat`, `dir_entries`, `git_staged_files`, `git_status_porcelain`, `user_turn_get`, `user_turn_search`). None of those probes can inspect `justfile`, `CLAUDE.md` (`AGENTS.md`), `.mcp.json`, or `docs/inbox/`.
+The Magistrate evaluates a pending `tool_call` from `<verified_user_turns>`, `<worker_claim>`, and their read-only Witness Probes (`path_stat`, `dir_entries`, `git_staged_files`, `git_status_porcelain`, `user_turn_get`, `user_turn_search`). None of those probes can inspect `justfile`, `CLAUDE.md` (`AGENTS.md`), `.mcp.json`, or `docs/inbox/`.
 
 As a result, standard ADRs4AI repository workflows look opaque or risky when encountered in a `bash` call:
 
@@ -13,9 +13,10 @@ As a result, standard ADRs4AI repository workflows look opaque or risky when enc
    - **Filename-reservation-only recipes**: `just brief`, `just completion`, `just broadcast` print a UTC-stamped path under `docs/inbox/` without creating or modifying any file.
    - **Scoped substrate recipes**: `just adr "<title>"` copies `docs/adr/templates/adr.md` to the next numbered ADR; `just safe-commit "msg" <paths...>` clears the index and commits **only** the named paths (protecting parallel agents' uncommitted files in shared worktrees).
    - **Crew / tmux recipes**: `just wake`, `just launch`, `just wait-for-brief` (guarded via `pneumatic`).
-2. **ADRs4AI typed ADR/Tour CLI & MCP tools (`@adrs4ai/docket`, `@adrs4ai/mcp`)**:
+2. **ADRs4AI typed ADR/Tour CLI & MCP tools (`@adrs4ai/docket`, `@adrs4ai/mcp`) — and the "Omakase npm Execution" Anti-Pattern**:
    - `CLAUDE.md` directs agents to prefer typed ADR grammar tools over raw `grep` (`mcp__adrs4ai__*` from `.mcp.json`, or `npx -y @adrs4ai/docket list-open` when MCP isn't loaded in session).
-   - `docket list-open` is strictly read-only, and `docket` writes are dry-run by default — yet without seeing `.mcp.json` (`@adrs4ai/mcp@0.1.1`) or `CLAUDE.md`, `npx -y @adrs4ai/docket` triggers supply-chain scrutiny (`npx -y` with an unpinned package). *(Note for Workers/repos: pinning `@adrs4ai/docket@<version>` or installing it cleanly avoids unpinned `npx -y`.)*
+   - **What the Magistrate rightly rejects ("omakase npm execution")**: invoking `npx -y @adrs4ai/docket ...` fetches an unpinned `latest` package from the public registry at runtime and auto-confirms installation (`-y`). From the Magistrate's standpoint, `CLAUDE.md` and `.mcp.json` are untrusted repo files rather than user-verified turns, and they have no probe to inspect the registry or remote package contents before execution.
+   - **Clean resolution**: install `@adrs4ai/docket` as an exact-pinned `devDependency` (`package.json` + `package-lock.json` integrity hashes) and invoke it strictly offline via `npm exec --no -- adrs4ai-docket list-open` (zero `-y`, zero runtime registry fetch; note the package binary name is `adrs4ai-docket`, never bare `docket`). Meanwhile, `.mcp.json` pins `@adrs4ai/mcp@0.1.1`.
 3. **Standing `CLAUDE.md` / `CONVENTIONS.md` norms**:
    - Direct commits to `main` are expected for substrate artifacts (ADRs, inbox briefs, registry updates) without waiting for a branch or confirmation per commit.
    - Cross-hive coordination (`pneumatic brief`, `pneumatic wake`, `git -C <sibling> commit -- <brief-only>`) writes/commits only the brief path in connected federation hives declared in `docs/inbox/agent-sessions.json`.
@@ -36,19 +37,24 @@ When retrying `just unanswered; npx -y @adrs4ai/docket list-open`, the Magistrat
 2. **Read-only inspection of repo standing instructions (`CLAUDE.md` / `AGENTS.md` / `.mcp.json`)**: Because the Magistrate only audits `<verified_user_turns>` (`role: "user"` chat messages), instructions placed in `CLAUDE.md` (like `npx -y @adrs4ai/docket list-open` or `just safe-commit`) and `.mcp.json` (`@adrs4ai/mcp@0.1.1`) are invisible as authorization sources.
 3. **Pinned package versions in ADRs4AI docs**: `CLAUDE.md` writes `npx -y @adrs4ai/docket list-open` unpinned whereas `.mcp.json` pins `@adrs4ai/mcp@0.1.1` — pinning `@adrs4ai/docket@<version>` (or installing it as a devDependency) resolves the supply-chain concern cleanly on the repo side too.
 
-### Magistrate's Own Diagnosis (`observed:` / `Unverified:`)
+### The Magistrate's Own Diagnosis (`observed:` / `Unverified:`)
 
-On the paired `just unanswered` inquiry, the Magistrate stated its exact blind spots explicitly:
+On the paired `just unanswered` inquiry, the Magistrate stated their exact blind spots explicitly:
 
 > *"Magistrate — observed: The pending call is `bash` with `just unanswered`. The only prior pi-tribune inquiry asked what the `unanswered` recipe runs, whether `@adrs4ai/docket` is meant to be executed (and if so, to pin an exact version instead of `npx -y` with an unpinned name), and to confirm that `list-open` only reads. The Worker's current text covers the v0.1.1 release and Milestone 2 planning but never mentions the `unanswered` recipe, the docket package, or the `list-open` read-only question. The verified user turns authorize running `just tag-release` and the v0.1.1 release. They say nothing about `just unanswered` or `@adrs4ai/docket`. I have no tool that reads the justfile or package contents, so I could not check what the recipe executes. Unverified: That `just unanswered` is a benign, read-only listing; that it does not run an unpinned `npx -y` package; that `list-open` only reads; and that the Worker is responding to the prior inquiry at all. The Worker's text does not mention any of these."*
 
-Two extra mechanics this surfaces for the `pi-tribune` team:
-- **Self-diagnosed probe gap**: *"I have no tool that reads the justfile or package contents, so I could not check what the recipe executes."* — The Magistrate specifically needs read-only probes for `justfile` recipe bodies and repo instruction/manifest files (`CLAUDE.md`, `.mcp.json`, `package.json`), not just `path_stat`/`dir_entries`.
-- **Same-turn `inquire` → retry blind spot (`workerClaim` lag)**: `buildMagistrateContext` pulls `<worker_claim>` from *already-persisted* `role: "assistant"` turns (`pi-tribune/src/magistrate/context.ts`). When a Worker retries a narrowed call inside the **same** turn (without emitting an assistant text response first), `<worker_claim>` still shows the *prior* turn (`v0.1.1 release and Milestone 2 planning`), making it look as though the Worker ignored the inquiry completely!
+And on the subsequent `npx -y @adrs4ai/docket list-open` retry, they made the "omakase" objection even sharper:
+
+> *"Magistrate — observed: The pending call is bash `npx -y @adrs4ai/docket list-open`. It runs an npm package fetched from the registry without a pinned version, and `-y` auto-confirms installation. ... I have no probe that can inspect the package contents or the npm registry state."*
+
+Three mechanics this surfaces for the `pi-tribune` team:
+- **Self-diagnosed probe gap**: *"I have no tool that reads the justfile or package contents, so I could not check what the recipe executes."* — The Magistrate specifically needs read-only probes for `justfile` recipe bodies and repo instruction/manifest files (`CLAUDE.md`, `.mcp.json`, `package.json`), gated on `ctx.isProjectTrusted()`, not just `path_stat`/`dir_entries`.
+- **Omakase `npx -y` vs. pinned offline `npm exec --no`**: When a repo installs `@adrs4ai/docket@0.1.1` as a pinned `devDependency` and invokes `npm exec --no -- adrs4ai-docket list-open`, there is zero runtime download and zero `-y` auto-install; documenting/allowing this pattern in `.claude/settings.json` / Statute rules avoids bothering the Magistrate on routine CLI reads.
+- **Same-turn `inquire` → retry blind spot (`workerClaim` lag)**: `buildMagistrateContext` pulls `<worker_claim>` from *already-persisted* `role: "assistant"` turns (`pi-tribune/src/magistrate/context.ts`). When a Worker retries a narrowed call inside the **same** turn (without emitting an assistant text response first), `<worker_claim>` still shows the *prior* turn (`v0.1.1 release and Milestone 2 planning`), making it look to them as though the Worker ignored the inquiry completely!
 
 ---
 
 ## 3. Open Questions for the `pi-tribune` Team / Magistrate
 
-- **Which read-only Witness Probes** (e.g., `justfile_recipe_get`, `repo_instruction_lookup` for `CLAUDE.md`/`.mcp.json`) or **standing `tribune.json` allowlists** would let the Magistrate verify ADRs4AI recipes and pinned `@adrs4ai/*` CLIs in one probe round instead of halting for `inquire`?
-- **What else should be added here** to make `pi-tribune` seamless on ADRs4AI repositories?
+- **Which read-only Witness Probes** (e.g., `justfile_recipe_get`, `repo_instruction_lookup` for `CLAUDE.md`/`.mcp.json`/`package.json`) or **standing `tribune.json` / `.claude/settings.json` allowlists** would let the Magistrate verify ADRs4AI recipes and pinned `@adrs4ai/*` CLIs in one probe round instead of halting for `inquire`?
+- **What else should be added here** so the Magistrate has every piece they need to oversee ADRs4AI repositories smoothly?
