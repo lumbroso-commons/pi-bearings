@@ -72,7 +72,7 @@ Options:
 
 ---
 
-### QST-RESUME-CACHE-AND-TOOL-NORMS: Should `pi-bearings` restore `lastAssistantEndMs` on `--resume` and surface rolling `>= 3×` tool-latency anomalies (opt-in)?
+### QST-RESUME-AND-NORMS: Should `pi-bearings` restore `lastAssistantEndMs` on `--resume` and surface rolling `>= 3×` tool-latency anomalies (opt-in)?
 - Status: unanswered
 - Why asking: Restoring `lastAssistantEndMs` on session load makes Turn-1 `cacheWarmth` accurate after `pi --resume`, and rolling per-tool latency baselines catch 10× tool slowdowns without dumping runtime tables every turn — we want to confirm the default surface behavior so capsules stay lean.
 - Need: pick a letter (or override — an answer in any shape is complete)
@@ -95,7 +95,7 @@ Options:
 ### Iteration 1 (2026-12-16)
 - Trigger: `v0.2.0` released on npm (`+ pi-bearings@0.2.0`) & GitHub Releases; collaborative planning for `v0.3.0` including Jérémie's model-voice feature reporting pipeline (`pi-gear` `ADR-0011` lineage) and `codemode` bulk temporal tooling.
 - Contributors: Jérémie Lumbroso; Azimuth 4 (`openrouter/google/gemini-4-hydrogen`)
-- Changes: Created ADR-0003 with three ORRCF questions (`QST-MODEL-REPORT-PIPELINE`, `QST-CODEMODE-TEMPORAL-API`, `QST-RESUME-CACHE-AND-TOOL-NORMS`) and aligned `typingBrakeMs` design constraint (never speak for the model; action-only settle).
+- Changes: Created ADR-0003 with three ORRCF questions (`QST-MODEL-REPORT-PIPELINE`, `QST-CODEMODE-TEMPORAL-API`, `QST-RESUME-AND-NORMS`) and aligned `typingBrakeMs` design constraint (never speak for the model; action-only settle).
 - Outcome: `Draft` — awaiting human answers on the three QSTs.
 
 ---
