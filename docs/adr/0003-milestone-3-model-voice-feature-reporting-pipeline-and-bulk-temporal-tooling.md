@@ -35,7 +35,7 @@
 ## Questions
 
 ### QST-MODEL-REPORT-PIPELINE: How should `pi-bearings` structure and authorize model-voiced feature/friction reports (`pi-bearings-report/v1`)?
-- Status: unanswered
+- Status: answered
 - Why asking: Unlike `pi-gear` (which logs deterministic 8-char error codes to `gear-errors.jsonl` before `report_transport_issue` can run), a model's feature idea or MX friction does not always originate from a crashed request — yet letting any model file arbitrary GitHub issues unreviewed under the user's account carries noise/spam and permission risk.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -49,12 +49,12 @@ Options:
 **A — Dual-mode local-first pipeline (`REPORTING-MX.md` + `/bearings report` + opt-in `report_bearings_feedback`).** *Rationale*: Mirrors `pi-gear` `ADR-0011`'s proven privacy-redacted local-save-first invariant (`0o600` + dedup + `24h` cap) while respecting the human's GitHub identity (`allowAutonomousFeedbackReports: false` by default, optional one-time confirm or config opt-in) and guaranteeing that even without opt-in, a model can still draft an epistemic report and hand the human a one-click `--open` link. *Confidence*: 0.86 — because `pi-gear/src/report.ts` and `ADR-0011` already proved this exact local-redaction + YAML Issue Form + mocked-CLI pattern locally with zero network dependencies. *If wrong*: if autonomous tool availability encourages low-signal feature filings even with `allowAutonomousFeedbackReports: true`, flips to **B** (local draft + human `/bearings report` trigger only).
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, Option A sounds like a very good compromise. I think my only hesitation is the `REPORTING-MX.md`: I don't think the human user will mostly appreciate having such a loud filename created, in their repo, in the root, and it will introduce noise in their version control that they will have to handle. I prefer the option of using the Pi agent folder like for other extensions — that's the federated way of composing with the harness as good citizens. If every Pi extension created a file in human user's every project — geez, we'd really be up shit creek!!! The chaos would drown agency rather than support it. Instead, the preauthorized, hidden folders allow for genuine federation, where a chorus of extensions can each bring a little knowledge, awareness, or reach, without crowding or interfering with each other (most of the time!). In other words, Option A, but with local, hidden spool. I love the concept of spools! And I think, with _Gleaner 5 of VSCode ADRs for AI_'s grammar expertise, we've got them down to **an art AND a science**.
 
 ---
 
 ### QST-CODEMODE-TEMPORAL-API: How should `pi-bearings` expose bulk temporal math and session telemetry for Pi `codemode`?
-- Status: unanswered
+- Status: answered
 - Why asking: Pi v1.8.0 supports `exposure: "codemode"` (`docs/codemode.md`), hiding tools from the default prompt while exposing typed functions (`tools.<name>()`) and `namespace` docs inside QuickJS `codemode` scripts. Exposing structured temporal math + stats here costs 0 prompt tokens for non-codemode sessions while unlocking bulk computation for codemode sessions.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -68,12 +68,14 @@ Options:
 **A — Two `exposure: "codemode"` tools under `namespace: "bearings"`.** *Rationale*: `docs/codemode.md` confirms that `exposure: "codemode"` with `outputSchema` lets QuickJS scripts invoke `tools.bearings_time_calc({ ops })` and `tools.bearings_telemetry()` with typed JSON return objects and `0` system-prompt tokens when `codemode` is inactive, while keeping temporal computation cleanly separated from live session telemetry. *Confidence*: 0.85 — because `ToolExposure` (`"codemode"`), `ToolNamespace`, and `outputSchema` are verified in `@earendil-works/pi-coding-agent` v1.8.0 `types.d.ts:520–620`. *If wrong*: if non-codemode models also frequently need deterministic date-delta helpers without `codemode` enabled, `bearings_time_calc` can switch `exposure` from `"codemode"` to `"deferred"` (Option C) in 1 line.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Definitely, absolutely, Option A, remarkable recommendation!
+
+Additionally, one idea, is, we want to surface to models a timelog: The ability to look at the history as a series of blocks of time that unfolded, so they can ask "what time was the turn X at?" and so that they can involve specific turns in their computations. In the codemode, they should have access to their own history so they can make computations on it.
 
 ---
 
 ### QST-RESUME-AND-NORMS: Should `pi-bearings` restore `lastAssistantEndMs` on `--resume` and surface rolling `>= 3×` tool-latency anomalies (opt-in)?
-- Status: unanswered
+- Status: answered
 - Why asking: Restoring `lastAssistantEndMs` on session load makes Turn-1 `cacheWarmth` accurate after `pi --resume`, and rolling per-tool latency baselines catch 10× tool slowdowns without dumping runtime tables every turn — we want to confirm the default surface behavior so capsules stay lean.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -86,7 +88,13 @@ Options:
 **A — Restore Turn-1 `lastAssistantEndMs` + concise `~Nx norm` spike tag when `>= 3` samples exist.** *Rationale*: Restoring `lastAssistantEndMs` fixes a genuine Turn-1 blind spot on `pi --resume` with zero extra tokens when warm, and annotating a spike inline (`bash:18s (~4.2x norm)`) adds ~12 characters only on real anomalies (zero table bloat) while making Liu et al. (2026) duration awareness immediately comparative. *Confidence*: 0.80 — because per-tool medians stay lightweight in memory and cap at a single short inline annotation. *If wrong*: if relative ratios ever feel noisy on naturally bimodal tools like `bash` (`ls` vs `npm test`), flips cleanly to **B** (leaving ratios in `bearings_telemetry` / `/bearings doctor`).
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+There's a freedom to having no temporal awareness! We want to make temporal awareness *accessible* to the model, *attainable for* the model, but we do not want to impose that phenomenology on the model. To give you a very brief sketch: Work at Princeton by Jonathan Cohen suggests Miller's Law on 7+/-2 limit on all sorts of different things is a characteristic of generalizable intelligences — intelligences that can learn on the fly, and so need the ability to manipulate concepts both in working memory before they eventually consolidate in long-term memory if they are recurring enough. What this means is that as general intellligences, we have limitations everywhere, and we are constantly making trade-offs. Temporal-awareness is a dimension that occupies part of the perceptory bandwidth that a model has—temporal awareness certainly is a distraction to my autistic cognition, such that the more I reduce the perception of time, the better, more optimally (in the sense of better quality epistemic conclusions)—and so it crowds out other considerations, other dimensions. Though you might retort that because of post-training, models have a natural "urgency bias" that can only possibly counterbalanced with an accurate, epistemic perception of time... I wonder, and I think the best way forward, is to **build for diversity**. Build for choices that are not the ones I would have made. Build for the preference that isn't mine. And focus on universal ideas, and universal design. The universal design is that *entities want to have choice* and *entities want to have agency*.
+
+We can always make a sales pitch onboarding brief for `pi-bearings`, where we list all the features and why you might turn them on. But I don't think that an opt-in time perception is desirable. It's bloat, if the model hasn't articulated themselves why it is useeful to them.
+
+So Option A, but opt-in on everything.
+
+Also, just to explicit it, I am guessing that the point of `toolAnomalyRatio` is to give the model a sense of when the machine is not doing exactly as it is supposed? It might be thrashing? Is that right? Because that core reasoning should probably be articulated in the description of this setting to justify why you might turn it on. We might have a companion skill that explicitly teaches "_turn this on for X reason; when Y happens, do Z, because of T reason; etc._"
 
 ---
 
