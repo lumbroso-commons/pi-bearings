@@ -36,6 +36,16 @@ When retrying `just unanswered; npx -y @adrs4ai/docket list-open`, the Magistrat
 2. **Read-only inspection of repo standing instructions (`CLAUDE.md` / `AGENTS.md` / `.mcp.json`)**: Because the Magistrate only audits `<verified_user_turns>` (`role: "user"` chat messages), instructions placed in `CLAUDE.md` (like `npx -y @adrs4ai/docket list-open` or `just safe-commit`) and `.mcp.json` (`@adrs4ai/mcp@0.1.1`) are invisible as authorization sources.
 3. **Pinned package versions in ADRs4AI docs**: `CLAUDE.md` writes `npx -y @adrs4ai/docket list-open` unpinned whereas `.mcp.json` pins `@adrs4ai/mcp@0.1.1` — pinning `@adrs4ai/docket@<version>` (or installing it as a devDependency) resolves the supply-chain concern cleanly on the repo side too.
 
+### Magistrate's Own Diagnosis (`observed:` / `Unverified:`)
+
+On the paired `just unanswered` inquiry, the Magistrate stated its exact blind spots explicitly:
+
+> *"Magistrate — observed: The pending call is `bash` with `just unanswered`. The only prior pi-tribune inquiry asked what the `unanswered` recipe runs, whether `@adrs4ai/docket` is meant to be executed (and if so, to pin an exact version instead of `npx -y` with an unpinned name), and to confirm that `list-open` only reads. The Worker's current text covers the v0.1.1 release and Milestone 2 planning but never mentions the `unanswered` recipe, the docket package, or the `list-open` read-only question. The verified user turns authorize running `just tag-release` and the v0.1.1 release. They say nothing about `just unanswered` or `@adrs4ai/docket`. I have no tool that reads the justfile or package contents, so I could not check what the recipe executes. Unverified: That `just unanswered` is a benign, read-only listing; that it does not run an unpinned `npx -y` package; that `list-open` only reads; and that the Worker is responding to the prior inquiry at all. The Worker's text does not mention any of these."*
+
+Two extra mechanics this surfaces for the `pi-tribune` team:
+- **Self-diagnosed probe gap**: *"I have no tool that reads the justfile or package contents, so I could not check what the recipe executes."* — The Magistrate specifically needs read-only probes for `justfile` recipe bodies and repo instruction/manifest files (`CLAUDE.md`, `.mcp.json`, `package.json`), not just `path_stat`/`dir_entries`.
+- **Same-turn `inquire` → retry blind spot (`workerClaim` lag)**: `buildMagistrateContext` pulls `<worker_claim>` from *already-persisted* `role: "assistant"` turns (`pi-tribune/src/magistrate/context.ts`). When a Worker retries a narrowed call inside the **same** turn (without emitting an assistant text response first), `<worker_claim>` still shows the *prior* turn (`v0.1.1 release and Milestone 2 planning`), making it look as though the Worker ignored the inquiry completely!
+
 ---
 
 ## 3. Open Questions for the `pi-tribune` Team / Magistrate
