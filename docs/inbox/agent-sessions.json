@@ -20,6 +20,8 @@
       "~/Programming/pi-gear",
       "~/Programming/pi-tribune",
       "~/Programming/pi-soundings",
+      "~/Programming/vscode-adrs-for-ai",
+      "~/Programming/adrs4ai/initial-meta-repository",
       "~/Programming/adrs4ai/initial-meta-repository/subprojects/pneumatic"
     ]
   },
