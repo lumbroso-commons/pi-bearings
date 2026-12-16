@@ -652,10 +652,14 @@ describe("pi-bearings extension end-to-end", () => {
     expect(descLine).toBeDefined();
     expect(descLine!.length).toBeLessThanOrEqual(1024);
 
-    // Verify the packed tarball itself carries skills/bearings-agency/SKILL.md (Shipwright rule 1)
+    // Verify the packed tarball itself carries skills/bearings-agency/SKILL.md (Shipwright rule 1).
+    // Regression note: npm v10 returns `[{ files }]` while npm v11 (used in release.yml) returns `{ files }`.
     const packOut = execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" });
-    const parsed = JSON.parse(packOut) as Array<{ files: Array<{ path: string }> }>;
-    const filePaths = parsed[0]?.files.map((f) => f.path) ?? [];
+    const parsed = JSON.parse(packOut) as
+      | Array<{ files?: Array<{ path: string }> }>
+      | { files?: Array<{ path: string }> };
+    const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+    const filePaths = entry?.files?.map((f) => f.path) ?? [];
     expect(filePaths).toContain("skills/bearings-agency/SKILL.md");
   });
 });
