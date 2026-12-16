@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { BEARINGS_PROTOCOL_VERSION, BEARINGS_STATUS_KEY } from "../src/index.ts";
+import {
+  BEARINGS_PROTOCOL_VERSION,
+  BEARINGS_STATUS_KEY,
+  BEARINGS_VERSION,
+} from "../src/index.ts";
 import { createMockPiHarness } from "./helpers/mock-pi.ts";
 
 describe("pi-bearings extension end-to-end", () => {
@@ -9,6 +14,8 @@ describe("pi-bearings extension end-to-end", () => {
     const h = createMockPiHarness({ now: () => clock, env: {} });
 
     expect(BEARINGS_PROTOCOL_VERSION).toBe(1);
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    expect(BEARINGS_VERSION).toBe(pkg.version);
     // Crucial KV-cache invariant: NO pi.on("context") handler that triggers restoreSystemMessages
     expect(h.handlers.has("context")).toBe(false);
     expect(h.handlers.has("before_agent_start")).toBe(true);
@@ -160,7 +167,7 @@ describe("pi-bearings extension end-to-end", () => {
 
     // Status command reports version + deadline
     await h.runCommand("bearings", "");
-    expect(h.notifications[h.notifications.length - 1]?.message).toContain("[pi-bearings v0.1.0]");
+    expect(h.notifications[h.notifications.length - 1]?.message).toContain(`[pi-bearings v${BEARINGS_VERSION}]`);
     expect(h.notifications[h.notifications.length - 1]?.message).toContain('"TACL submission" in 1h 30m');
 
     // Simulate branching away via /tree to a branch without the deadline

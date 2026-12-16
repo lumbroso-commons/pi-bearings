@@ -6,8 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-16
+
 ### Added
-- **`lastKeystrokeAgeMs` on `pi:bearings:turn` (`protocol: 1`)**: Exposes live filtered human keystroke recency on both turn broadcasts and `pi:bearings:query` responses so downstream extensions (such as timed/async question queues) can distinguish an actively typing user in a peer-woken pane from an idle away state.
+- **`lastKeystrokeAgeMs` on `pi:bearings:turn` (`protocol: 1`)**: Exposes live filtered human keystroke recency on both turn broadcasts and `pi:bearings:query` responses so downstream extensions can distinguish an actively typing user in an automated/peer-woken pane from an idle away state.
 - **Optional user & project configuration (`~/.pi/agent/bearings.json`, `.pi/bearings.json`, `src/config.ts`)**: Lets any Pi user configure default `mode` (`quiet` / `verbose`), toggle `footerStatus` or `cacheWarmingConditioning`, adjust `slowToolThresholdMs` / `resumeGapThresholdMs` / idle thresholds, and register custom `triggerPatterns` without editing source code.
 - **`pi:bearings:human-active` (`protocol: 1`) listener**: Resets `lastHumanInteractiveAt` (persisted to `pi-bearings.state`) when interactive TUI modals/overlays (which skip Pi's `InputEvent`) report human submission.
 
@@ -24,4 +26,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/lumbroso-commons/pi-bearings/releases/tag/v0.1.0
