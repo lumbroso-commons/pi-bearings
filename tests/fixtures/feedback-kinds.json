@@ -1,0 +1,10 @@
+{
+  "schema": "pi-bearings-report/v1",
+  "template": "mx-feature.yml",
+  "kinds": [
+    "feature_request",
+    "bandwidth_friction",
+    "sensor_blind_spot",
+    "codemode_ergonomics"
+  ]
+}

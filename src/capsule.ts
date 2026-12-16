@@ -4,11 +4,14 @@ import {
   formatDurationCompact,
   getDeadlineUrgencyBucket,
 } from "./deadlines.ts";
-import type {
-  BearingsSnapshot,
-  CapsuleRegimeKey,
-  PiServiceTierStateSnapshot,
-  SlowToolRecord,
+import { isExternalSignalEnabled } from "./store.ts";
+import {
+  DEFAULT_CAPSULE_ATOMS,
+  type BearingsAtomId,
+  type BearingsSnapshot,
+  type CapsuleRegimeKey,
+  type PiServiceTierStateSnapshot,
+  type SlowToolRecord,
 } from "./types.ts";
 
 export const RESUME_GAP_THRESHOLD_MS = 15 * 60_000;
@@ -23,14 +26,30 @@ export function getHumanIdleBucket(humanIdleMs: number | null): string {
   return ">4h";
 }
 
-function formatServiceTierSignature(serviceTier: PiServiceTierStateSnapshot | null): string {
-  if (!serviceTier) return "none";
+function formatServiceTierSignature(
+  serviceTier: PiServiceTierStateSnapshot | null,
+  externalSignals: boolean | string[],
+): string {
+  if (!serviceTier || !isExternalSignalEnabled("pi-gear", externalSignals)) return "none";
   return [
     serviceTier.displayLabel ?? serviceTier.requestedTier,
     serviceTier.baselineTier ?? "",
     serviceTier.setter ?? "",
     serviceTier.paused ? "paused" : "",
   ].join("|");
+}
+
+function formatExternalSignature(snapshot: BearingsSnapshot): string {
+  if (snapshot.externalSignals === false) return "off";
+  const parts: string[] = [];
+  for (const entry of snapshot.externalContributions) {
+    if (!isExternalSignalEnabled(entry.id, snapshot.externalSignals)) continue;
+    if (entry.cadence === "store_only" || entry.expired || entry.kind === "clear" || !entry.renderedSummary) {
+      continue;
+    }
+    parts.push(`${entry.id}.${entry.key}=${entry.renderedSummary}`);
+  }
+  return parts.join("|") || "none";
 }
 
 export function computeCapsuleRegimeKey(snapshot: BearingsSnapshot): CapsuleRegimeKey {
@@ -48,7 +67,9 @@ export function computeCapsuleRegimeKey(snapshot: BearingsSnapshot): CapsuleRegi
       ? `${snapshot.activeDeadline.label}@${snapshot.activeDeadline.targetTs}`
       : "none",
     deadlineUrgency: getDeadlineUrgencyBucket(snapshot.activeDeadline, snapshot.now),
-    serviceTierSignature: formatServiceTierSignature(snapshot.serviceTier),
+    serviceTierSignature: formatServiceTierSignature(snapshot.serviceTier, snapshot.externalSignals),
+    externalSignature: formatExternalSignature(snapshot),
+    capsuleAtomsSignature: (snapshot.capsuleAtoms ?? DEFAULT_CAPSULE_ATOMS).join(","),
   };
 }
 
@@ -65,15 +86,14 @@ export function regimesDiffer(a: CapsuleRegimeKey, b: CapsuleRegimeKey): boolean
     a.isWeekend !== b.isWeekend ||
     a.deadlineSignature !== b.deadlineSignature ||
     a.deadlineUrgency !== b.deadlineUrgency ||
-    a.serviceTierSignature !== b.serviceTierSignature
+    a.serviceTierSignature !== b.serviceTierSignature ||
+    a.externalSignature !== b.externalSignature ||
+    a.capsuleAtomsSignature !== b.capsuleAtomsSignature
   );
 }
 
 /**
  * Decide whether a `[bearings: ...]` capsule should be appended on this turn.
- * - `verbose`: always true.
- * - `quiet`: true on first turn, regime transitions, >= 15m resume gaps, slow tools,
- *   mid-stream queue overlap, or >= 15m heartbeat interval since last capsule.
  */
 export function shouldEmitCapsule(
   snapshot: BearingsSnapshot,
@@ -110,7 +130,10 @@ function formatToolDurationSec(ms: number): string {
 
 function formatSlowTools(tools: readonly SlowToolRecord[]): string {
   return tools
-    .map((t) => `${t.toolName}:${formatToolDurationSec(t.durationMs)}${t.isError ? "(err)" : ""}`)
+    .map((t) => {
+      const base = `${t.toolName}:${formatToolDurationSec(t.durationMs)}${t.isError ? "(err)" : ""}`;
+      return t.anomalyRatio !== undefined ? `${base}(~${t.anomalyRatio.toFixed(1)}x)` : base;
+    })
     .join(",");
 }
 
@@ -153,57 +176,118 @@ function formatServiceTierPart(serviceTier: PiServiceTierStateSnapshot): string 
   return extras.length > 0 ? `gear=${label} (${extras.join(", ")})` : `gear=${label}`;
 }
 
+export interface FormatCapsuleOptions {
+  resumeGapThresholdMs?: number;
+  externalSegments?: readonly string[];
+}
+
 /**
  * Format the append-only hidden model-facing `[bearings: ...]` capsule.
- * Strictly monochrome/plain-text, zero seat/personal names, zero emoji.
+ * Constitutional law: the capsule is a rendering; the store is the record; never parsed back.
+ * Uses `snapshot.capsuleAtoms` allowlist when set (never arbitrary user/model format strings).
  */
 export function formatBearingsCapsule(
   snapshot: BearingsSnapshot,
-  resumeGapThresholdMs: number = RESUME_GAP_THRESHOLD_MS,
+  optionsOrThreshold: number | FormatCapsuleOptions = RESUME_GAP_THRESHOLD_MS,
 ): string {
+  const opts: FormatCapsuleOptions =
+    typeof optionsOrThreshold === "number"
+      ? { resumeGapThresholdMs: optionsOrThreshold }
+      : optionsOrThreshold;
+  const resumeGapThresholdMs = opts.resumeGapThresholdMs ?? RESUME_GAP_THRESHOLD_MS;
+  const atoms: readonly BearingsAtomId[] = snapshot.capsuleAtoms ?? DEFAULT_CAPSULE_ATOMS;
   const segments: string[] = [];
 
-  const triggerText = snapshot.triggerSender
-    ? `trigger=${snapshot.triggerSource} (sender=${snapshot.triggerSender})`
-    : `trigger=${snapshot.triggerSource}`;
-  segments.push(triggerText);
-
-  if (snapshot.triggerSource !== "human_interactive") {
-    segments.push(
-      snapshot.humanIdleMs !== null
-        ? `human_idle=${formatDurationCompact(snapshot.humanIdleMs)}`
-        : "human_idle=none",
-    );
-  } else if (snapshot.resumeGapMs !== null && snapshot.resumeGapMs >= resumeGapThresholdMs) {
-    segments.push(`resumed_after=${formatDurationCompact(snapshot.resumeGapMs)}`);
-  }
-
-  if (snapshot.queuedBeforePrevEndMs !== null) {
-    const sec = Math.max(1, Math.round(snapshot.queuedBeforePrevEndMs / 1000));
-    segments.push(`queued_mid_stream=${sec}s_before_prev_end`);
-  }
-
-  segments.push(`local=${formatCalendarRhythm(snapshot.rhythm)}`);
-
-  const presence = formatPresenceParts(snapshot);
-  if (presence) {
-    segments.push(`presence=${presence}`);
-  }
-
-  if (snapshot.cacheWarmthCues && snapshot.cacheWarmth === "cold" && snapshot.cacheTtlSec !== null) {
-    segments.push(`cache=cold (>${formatDurationCompact(snapshot.cacheTtlSec * 1000)})`);
-  }
-
-  if (snapshot.activeDeadline) {
-    segments.push(`deadline=${formatDeadlineSummary(snapshot.activeDeadline, snapshot.now)}`);
-  }
-
-  if (snapshot.slowTools.length > 0) {
-    segments.push(`slow_tools=${formatSlowTools(snapshot.slowTools)}`);
-  }
-
-  if (snapshot.serviceTier) {
-    segments.push(formatServiceTierPart(snapshot.serviceTier));
+  for (const atom of atoms) {
+    switch (atom) {
+      case "trigger": {
+        segments.push(
+          snapshot.triggerSender
+            ? `trigger=${snapshot.triggerSource} (sender=${snapshot.triggerSender})`
+            : `trigger=${snapshot.triggerSource}`,
+        );
+        break;
+      }
+      case "human_idle": {
+        if (snapshot.triggerSource !== "human_interactive") {
+          segments.push(
+            snapshot.humanIdleMs !== null
+              ? `human_idle=${formatDurationCompact(snapshot.humanIdleMs)}`
+              : "human_idle=none",
+          );
+        }
+        break;
+      }
+      case "resumed_after": {
+        if (
+          snapshot.triggerSource === "human_interactive" &&
+          snapshot.resumeGapMs !== null &&
+          snapshot.resumeGapMs >= resumeGapThresholdMs
+        ) {
+          segments.push(`resumed_after=${formatDurationCompact(snapshot.resumeGapMs)}`);
+        }
+        break;
+      }
+      case "overlap": {
+        if (snapshot.queuedBeforePrevEndMs !== null) {
+          const sec = Math.max(1, Math.round(snapshot.queuedBeforePrevEndMs / 1000));
+          segments.push(`queued_mid_stream=${sec}s_before_prev_end`);
+        }
+        break;
+      }
+      case "local": {
+        segments.push(`local=${formatCalendarRhythm(snapshot.rhythm)}`);
+        break;
+      }
+      case "presence": {
+        const presence = formatPresenceParts(snapshot);
+        if (presence) segments.push(`presence=${presence}`);
+        break;
+      }
+      case "cache": {
+        if (snapshot.cacheWarmthCues && snapshot.cacheWarmth === "cold" && snapshot.cacheTtlSec !== null) {
+          segments.push(`cache=cold (>${formatDurationCompact(snapshot.cacheTtlSec * 1000)})`);
+        }
+        break;
+      }
+      case "deadline": {
+        if (snapshot.activeDeadline) {
+          segments.push(`deadline=${formatDeadlineSummary(snapshot.activeDeadline, snapshot.now)}`);
+        }
+        break;
+      }
+      case "slow_tools": {
+        if (snapshot.slowTools.length > 0) {
+          segments.push(`slow_tools=${formatSlowTools(snapshot.slowTools)}`);
+        }
+        break;
+      }
+      case "external": {
+        if (snapshot.serviceTier && isExternalSignalEnabled("pi-gear", snapshot.externalSignals)) {
+          segments.push(formatServiceTierPart(snapshot.serviceTier));
+        }
+        if (opts.externalSegments && opts.externalSegments.length > 0) {
+          segments.push(...opts.externalSegments);
+        }
+        break;
+      }
+      case "session_id": {
+        if (snapshot.provenance.sessionId) {
+          segments.push(`session_id=${snapshot.provenance.sessionId}`);
+        }
+        break;
+      }
+      case "session_file": {
+        if (snapshot.provenance.sessionFile) {
+          segments.push(`session_file=${snapshot.provenance.sessionFile}`);
+        }
+        break;
+      }
+      case "pi_version": {
+        segments.push(`pi=${snapshot.provenance.piVersion}`);
+        break;
+      }
+    }
   }
 
   return `[bearings: ${segments.join(" · ")}]`;
@@ -219,6 +303,7 @@ export function formatBearingsStatusReport(version: string, snapshot: BearingsSn
     snapshot.triggerSender
       ? `trigger=${snapshot.triggerSource} (${snapshot.triggerSender})`
       : `trigger=${snapshot.triggerSource}`,
+    `human_present=${snapshot.humanPresent}`,
     snapshot.humanIdleMs !== null
       ? `human_idle=${formatDurationCompact(snapshot.humanIdleMs)}`
       : "human_idle=none",
@@ -259,8 +344,10 @@ export interface BearingsDoctorInfo {
   typingIndicator: boolean;
   typingBrakeMs: number;
   slowToolThresholdMs: number;
+  toolAnomalyRatio: number;
   footerStatus: boolean;
   cacheWarmingConditioning: boolean;
+  allowAutonomousFeedbackReports: boolean;
   lastModelReason?: string;
 }
 
@@ -269,16 +356,27 @@ export interface BearingsDoctorInfo {
  */
 export function formatBearingsDoctorReport(info: BearingsDoctorInfo): string {
   const { snapshot } = info;
+  const atomsLabel = snapshot.capsuleAtoms ? snapshot.capsuleAtoms.join(",") : "(default)";
+  const extSignalsLabel =
+    typeof snapshot.externalSignals === "boolean"
+      ? String(snapshot.externalSignals)
+      : snapshot.externalSignals.join(",") || "(none)";
+
   const lines: string[] = [
     `[pi-bearings v${info.version}] doctor`,
     `mode=${snapshot.mode} · model_overrides=${info.lockModelOverrides ? "locked (human)" : "unlocked"}${info.lastModelReason ? ` · last_model_reason="${info.lastModelReason}"` : ""}`,
     `config=${info.loadedConfigPaths.length > 0 ? info.loadedConfigPaths.join(", ") : "(defaults only)"}`,
-    `knobs: footerStatus=${info.footerStatus} · cacheWarming=${info.cacheWarmingConditioning} · cacheWarmthCues=${snapshot.cacheWarmthCues} · typingIndicator=${info.typingIndicator} · typingBrakeMs=${info.typingBrakeMs} · slowToolThresholdMs=${info.slowToolThresholdMs}`,
-    `trigger=${snapshot.triggerSource}${snapshot.triggerSender ? ` (${snapshot.triggerSender})` : ""} · human_idle=${snapshot.humanIdleMs !== null ? formatDurationCompact(snapshot.humanIdleMs) : "none"} · keystroke=${snapshot.lastKeystrokeAgeMs !== null ? formatDurationCompact(snapshot.lastKeystrokeAgeMs) : "unobserved"} · editor_draft=${snapshot.editorDraftLength}ch`,
+    `knobs: footerStatus=${info.footerStatus} · cacheWarming=${info.cacheWarmingConditioning} · cacheWarmthCues=${snapshot.cacheWarmthCues} · typingIndicator=${info.typingIndicator} · typingBrakeMs=${info.typingBrakeMs} · slowToolThresholdMs=${info.slowToolThresholdMs} · toolAnomalyRatio=${info.toolAnomalyRatio} · allowFeedback=${info.allowAutonomousFeedbackReports}`,
+    `display: externalSignals=${extSignalsLabel} · capsuleAtoms=${atomsLabel}`,
+    `trigger=${snapshot.triggerSource}${snapshot.triggerSender ? ` (${snapshot.triggerSender})` : ""} · human_present=${snapshot.humanPresent} · human_idle=${snapshot.humanIdleMs !== null ? formatDurationCompact(snapshot.humanIdleMs) : "none"} · keystroke=${snapshot.lastKeystrokeAgeMs !== null ? formatDurationCompact(snapshot.lastKeystrokeAgeMs) : "unobserved"} · editor_draft=${snapshot.editorDraftLength}ch`,
     `presence: focus=${snapshot.terminalFocused === null ? "unobserved" : snapshot.terminalFocused ? "focused" : "unfocused"} · mux=${snapshot.environment.multiplexer ?? "none"}${snapshot.paneAttached !== null ? ` (${snapshot.paneAttached ? "attached" : "detached"})` : ""} · ssh=${snapshot.environment.ssh}`,
     `cache: warmth=${snapshot.cacheWarmth}${snapshot.cacheTtlSec !== null ? ` (ttl=${snapshot.cacheTtlSec}s)` : ""} · local=${formatCalendarRhythm(snapshot.rhythm)}`,
+    `provenance: pi=${snapshot.provenance.piVersion} · node=${snapshot.provenance.nodeVersion} · session=${snapshot.provenance.sessionId ?? "none"}`,
   ];
 
+  if (snapshot.provenance.sessionFile) {
+    lines.push(`session_file: ${snapshot.provenance.sessionFile}`);
+  }
   if (snapshot.activeDeadline) {
     lines.push(`deadline: ${formatDeadlineSummary(snapshot.activeDeadline, snapshot.now)}`);
   }
@@ -287,6 +385,12 @@ export function formatBearingsDoctorReport(info: BearingsDoctorInfo): string {
   }
   if (snapshot.serviceTier) {
     lines.push(`service_tier: ${formatServiceTierPart(snapshot.serviceTier)}`);
+  }
+  if (snapshot.externalContributions.length > 0) {
+    const extList = snapshot.externalContributions
+      .map((e) => `${e.id}.${e.key}=${e.kind === "clear" ? "(cleared)" : e.sanitizedSummary}${e.expired ? " [expired]" : ""}`)
+      .join(" · ");
+    lines.push(`store_plugins: ${extList}`);
   }
 
   return lines.join("\n");

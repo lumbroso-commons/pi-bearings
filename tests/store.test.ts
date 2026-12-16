@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { BearingsInfoStore } from "../src/store.ts";
+
+describe("BearingsInfoStore (pi:bearings:contribute)", () => {
+  it("validates id/key, sanitizes summaries at ingest, preserves fullSummary, and truncates capsule render at 64 chars", () => {
+    let clock = 1_000_000;
+    const store = new BearingsInfoStore({ now: () => clock });
+
+    // Invalid id or key rejected cleanly
+    expect(
+      store.ingest({ protocol: 1, id: "Invalid Caps", key: "ok", summary: "x", timestamp: clock }),
+    ).toBeNull();
+    expect(
+      store.ingest({ protocol: 1, id: "pi-tribune", key: "bad.key", summary: "x", timestamp: clock }),
+    ).toBeNull();
+
+    // Long summary with ANSI, newlines, and · / ] structural chars
+    const longRaw = `\x1b[33mmagistrate=gpt-5.6-luna · pending=2]\nplus extra context beyond sixty four characters total`;
+    const stored = store.ingest({
+      protocol: 1,
+      id: "pi-tribune",
+      key: "verdicts",
+      kind: "set",
+      summary: longRaw,
+      details: { pendingInquiries: 2 },
+      extraUnknownField: "ignored-per-freeze-rule",
+      timestamp: clock,
+    });
+
+    expect(stored).not.toBeNull();
+    expect(stored!.fullSummary).toBe(longRaw);
+    expect(stored!.sanitizedSummary).not.toContain("\x1b[");
+    expect(stored!.sanitizedSummary).not.toContain("·");
+    expect(stored!.sanitizedSummary).not.toContain("]");
+    expect(stored!.truncated).toBe(true);
+    expect(stored!.renderedSummary.length).toBeLessThanOrEqual(64);
+    expect(stored!.renderedSummary.endsWith("…")).toBe(true);
+
+    // Not opted in when externalSignals only contains ["pi-gear"]
+    expect(store.getCapsuleSegments(["pi-gear"], clock)).toEqual([]);
+
+    // Opted in -> namespaced pi-tribune.verdicts=...
+    const segs = store.getCapsuleSegments(["pi-gear", "pi-tribune"], clock);
+    expect(segs).toHaveLength(1);
+    expect(segs[0]).toMatch(/^pi-tribune\.verdicts=magistrate=gpt-5\.6-luna/);
+
+    // on_change cadence skips repeating unchanged summary in quiet mode
+    expect(store.getCapsuleSegments(["pi-tribune"], clock)).toEqual([]);
+    // verbose mode emits it anyway
+    expect(store.getCapsuleSegments(["pi-tribune"], clock, { verbose: true })).toHaveLength(1);
+  });
+
+  it("supports kind='clear', summary=null retraction, ttlMs expiration, and sessionId isolation", () => {
+    let clock = 2_000_000;
+    const store = new BearingsInfoStore({ now: () => clock });
+
+    store.ingest(
+      {
+        protocol: 1,
+        id: "pi-soundings",
+        key: "pending",
+        kind: "set",
+        summary: "2_pending",
+        cadence: "when_non_empty",
+        ttlMs: 30_000,
+        sessionId: "sess-a",
+        timestamp: clock,
+      },
+      "sess-a",
+    );
+
+    // Mismatched sessionId ignored
+    expect(
+      store.ingest(
+        {
+          protocol: 1,
+          id: "pi-soundings",
+          key: "other",
+          summary: "leak",
+          sessionId: "sess-b",
+          timestamp: clock,
+        },
+        "sess-a",
+      ),
+    ).toBeNull();
+
+    expect(store.getCapsuleSegments(true, clock)).toEqual(["pi-soundings.pending=2_pending"]);
+
+    // Advance past ttlMs -> expired in store, dropped from capsules
+    clock += 31_000;
+    expect(store.getCapsuleSegments(true, clock)).toEqual([]);
+    expect(store.getAllEntries(clock)[0]?.expired).toBe(true);
+
+    // Explicit clear retracts while keeping details if desired
+    store.ingest({
+      protocol: 1,
+      id: "pi-soundings",
+      key: "pending",
+      kind: "clear",
+      details: { resolvedCount: 2 },
+      timestamp: clock,
+    });
+    expect(store.getCapsuleSegments(true, clock)).toEqual([]);
+    expect(store.getAllEntries(clock)[0]?.details).toEqual({ resolvedCount: 2 });
+  });
+});

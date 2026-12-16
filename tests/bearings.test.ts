@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -528,5 +529,133 @@ describe("pi-bearings extension end-to-end", () => {
     expect(coldCap?.message?.content).toContain("cache=cold (>5m)");
     const coldTurns = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
     expect((coldTurns[coldTurns.length - 1]?.data as any).cacheWarmth).toBe("cold");
+  });
+
+  it("restores Turn-1 cacheWarmth across --resume, re-emits pi:bearings:turn on mid-run steer/wake, and wires codemode + plugin store", async () => {
+    let clock = new Date(2026, 11, 16, 14, 0, 0).getTime();
+    const pastAssistantTs = clock - 10 * 60_000;
+    const resumedEntries: SessionEntry[] = [
+      {
+        type: "message",
+        id: "u0",
+        parentId: null,
+        timestamp: new Date(pastAssistantTs - 30_000).toISOString(),
+        message: { role: "user", content: [{ type: "text", text: "earlier task" }], timestamp: pastAssistantTs - 30_000 } as never,
+      },
+      {
+        type: "message",
+        id: "a0",
+        parentId: "u0",
+        timestamp: new Date(pastAssistantTs).toISOString(),
+        message: { role: "assistant", content: [{ type: "text", text: "earlier reply" }], timestamp: pastAssistantTs } as never,
+      },
+    ];
+
+    const h = createMockPiHarness({
+      now: () => clock,
+      env: {},
+      sessionId: "sess-v030",
+      initialEntries: resumedEntries,
+      model: { provider: "anthropic", id: "claude-opus-5.5", promptCache: { short: 300, long: 3600 } } as never,
+    });
+
+    await h.fire("session_start", { type: "session_start", reason: "resume" });
+    expect(h.emittedEvents.some((e) => e.channel === "pi:bearings:providers:query")).toBe(true);
+
+    // Turn 1 after --resume immediately detects cache=cold (>5m) without needing a new assistant message first!
+    await h.fire("input", { type: "input", text: "resume work", source: "interactive" });
+    const [resumeCap] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "resume work",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    expect(resumeCap.message.content).toContain("cache=cold (>5m)");
+
+    // Initial user message_end finishes
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "resume work" }], timestamp: clock },
+    });
+
+    // Assistant reply ends at t+10s; mid-run peer wake steer was queued at t+4s (6s overlap)
+    const steerTs = clock + 4_000;
+    clock += 10_000;
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "assistant", content: [], timestamp: clock - 10_000 },
+    });
+
+    const beforeMidRunCount = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn").length;
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "[wake from peer] stop & pivot" }], timestamp: steerTs },
+    });
+    const afterMidRunTurns = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+    expect(afterMidRunTurns.length).toBe(beforeMidRunCount + 1);
+    const midRunEvent = afterMidRunTurns[afterMidRunTurns.length - 1]?.data as any;
+    expect(midRunEvent.triggerSource).toBe("peer_wake");
+    expect(midRunEvent.triggerSender).toBe("peer");
+    expect(midRunEvent.queuedBeforePrevEndMs).toBe(6_000);
+    expect(midRunEvent.humanPresent).toBe(true);
+
+    // External plugin contributes state -> stored silently until opted in via set_bearings
+    h.emitBus("pi:bearings:contribute", {
+      protocol: 1,
+      id: "pi-tribune",
+      key: "verdicts",
+      kind: "set",
+      summary: "magistrate=ok",
+      details: { allowCount: 4 },
+      timestamp: clock,
+    });
+
+    const tel = await h.executeTool("bearings_telemetry", {});
+    expect(tel.structuredContent.externalStore).toHaveLength(1);
+    expect(tel.structuredContent.snapshot.provenance.sessionId).toBe("sess-v030");
+
+    const calc = await h.executeTool("bearings_time_calc", {
+      ops: [{ op: "delta", from: pastAssistantTs, to: clock }],
+    });
+    expect(calc.structuredContent.results[0].compact).toBe("10m");
+
+    const timelog = await h.executeTool("bearings_timelog", { includePreview: true });
+    expect(timelog.structuredContent.totalEntries).toBe(2);
+
+    // Opt into pi-tribune + pi_version via set_bearings -> next turn capsule renders both
+    await h.executeTool("set_bearings", {
+      externalSignals: ["pi-gear", "pi-tribune"],
+      capsuleAtoms: ["trigger", "pi_version", "external"],
+      reason: "surface tribune state & pi version",
+    });
+    clock += 20_000;
+    await h.fire("input", { type: "input", text: "check state", source: "interactive" });
+    const [customCap] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "check state",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    expect(customCap.message.content).toContain("pi-tribune.verdicts=magistrate=ok");
+    expect(customCap.message.content).toContain("pi=");
+  });
+
+  it("packages skills/bearings-agency/SKILL.md in npm tarball with valid agentskills frontmatter", () => {
+    const skillRaw = readFileSync(new URL("../skills/bearings-agency/SKILL.md", import.meta.url), "utf8");
+    const fm = /^---\n([\s\S]*?)\n---/.exec(skillRaw);
+    expect(fm).not.toBeNull();
+    const lines = fm![1]!.split("\n");
+    expect(lines.some((l) => l === "name: bearings-agency")).toBe(true);
+    const descLine = lines.find((l) => l.startsWith("description: "));
+    expect(descLine).toBeDefined();
+    expect(descLine!.length).toBeLessThanOrEqual(1024);
+
+    // Verify the packed tarball itself carries skills/bearings-agency/SKILL.md (Shipwright rule 1)
+    const packOut = execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" });
+    const parsed = JSON.parse(packOut) as Array<{ files: Array<{ path: string }> }>;
+    const filePaths = parsed[0]?.files.map((f) => f.path) ?? [];
+    expect(filePaths).toContain("skills/bearings-agency/SKILL.md");
   });
 });

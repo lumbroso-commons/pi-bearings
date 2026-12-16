@@ -441,6 +441,36 @@ export class PresenceTracker {
   }
 
   /**
+   * Canonical presence boolean (`humanPresent`) combining tmux attachment, DECSET 1004 focus,
+   * live editor draft / keystroke age, and true human idle time.
+   */
+  computeHumanPresent(params: {
+    mode: ExtensionContext["mode"];
+    editorDraftLength: number;
+    nowMs?: number;
+  }): boolean {
+    if (params.mode === "print" || params.mode === "json") return false;
+    const nowMs = params.nowMs ?? this.now();
+    const paneAttached = this.cachedTmux ? this.cachedTmux.paneAttached : null;
+    if (paneAttached === false) return false;
+
+    const focused = this.terminalFocused;
+    const humanIdleMs = this.getCurrentHumanIdleMs(nowMs);
+    const keystrokeAgeMs = this.getLastKeystrokeAgeMs(nowMs);
+
+    if (focused === false && humanIdleMs !== null && humanIdleMs >= this.awayStopUnfocusedMs) {
+      return false;
+    }
+
+    if (params.editorDraftLength > 0) return true;
+    if (keystrokeAgeMs !== null && keystrokeAgeMs < this.awayStopIdleMs) return true;
+    if (humanIdleMs !== null && humanIdleMs >= this.awayStopIdleMs) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
    * Sample tmux attachment via `pi.exec`, debounced/cached with bounded timeout.
    * Returns `null` when not running inside tmux (`process.env.TMUX` unset).
    */

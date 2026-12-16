@@ -87,4 +87,27 @@ describe("CausalityTracker & Written-at footer formatting", () => {
     expect(tracker.consumePendingSlowTools()).toHaveLength(0);
     expect(tracker.peekRecentSlowTools()).toHaveLength(2);
   });
+
+  it("tracks rolling tool latency baselines and surfaces opt-in toolAnomalyRatio spikes", () => {
+    let clock = 10_000;
+    const tracker = new CausalityTracker({ now: () => clock, slowToolThresholdMs: 5_000, toolAnomalyRatio: 3.0 });
+
+    // 3 fast baseline samples (~400ms median)
+    for (const d of [350, 400, 450]) {
+      tracker.recordToolStart("b-base", clock);
+      expect(tracker.recordToolEnd("b-base", "bash", d, false, clock + d)).toBeNull();
+      clock += 1_000;
+    }
+
+    // 4th call takes 1,600ms (< 5s flat floor, but 4.0x median >= 3.0 and >= 1s!) -> flagged as anomaly
+    tracker.recordToolStart("b-spike", clock);
+    const spike = tracker.recordToolEnd("b-spike", "bash", 1_600, false, clock + 1_600);
+    expect(spike).not.toBeNull();
+    expect(spike?.anomalyRatio).toBe(4);
+
+    const stats = tracker.getToolStats("bash");
+    expect(stats?.count).toBe(4);
+    expect(stats?.medianMs).toBe(425);
+    expect(stats?.maxMs).toBe(1_600);
+  });
 });

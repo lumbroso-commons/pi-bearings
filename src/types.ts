@@ -4,7 +4,9 @@
  */
 
 export const BEARINGS_PROTOCOL_VERSION = 1 as const;
-export const BEARINGS_VERSION = "0.2.0" as const;
+export const BEARINGS_VERSION = "0.3.0" as const;
+export const BEARINGS_REPORT_SCHEMA = "pi-bearings-report/v1" as const;
+export const BEARINGS_REPORT_TEMPLATE_VERSION = "1" as const;
 
 export type BearingsTriggerSource =
   | "human_interactive"
@@ -20,6 +22,48 @@ export type BearingsVerbosityMode = "quiet" | "verbose";
 export type BearingsCacheWarmth = "warm" | "cold" | "unknown";
 
 export type MultiplexerKind = "tmux" | "screen" | "zellij";
+
+export const BEARINGS_ATOM_IDS = [
+  "trigger",
+  "human_idle",
+  "resumed_after",
+  "overlap",
+  "local",
+  "presence",
+  "cache",
+  "deadline",
+  "slow_tools",
+  "external",
+  "session_id",
+  "session_file",
+  "pi_version",
+] as const;
+
+export type BearingsAtomId = (typeof BEARINGS_ATOM_IDS)[number];
+
+export const DEFAULT_CAPSULE_ATOMS: readonly BearingsAtomId[] = [
+  "trigger",
+  "human_idle",
+  "resumed_after",
+  "overlap",
+  "local",
+  "presence",
+  "cache",
+  "deadline",
+  "slow_tools",
+  "external",
+];
+
+export const BEARINGS_FEEDBACK_KINDS = [
+  "feature_request",
+  "bandwidth_friction",
+  "sensor_blind_spot",
+  "codemode_ergonomics",
+] as const;
+
+export type BearingsFeedbackKind = (typeof BEARINGS_FEEDBACK_KINDS)[number];
+
+export type BearingsFeedbackSource = "human" | "model_autonomous";
 
 export interface BearingsDeadline {
   label: string;
@@ -51,12 +95,57 @@ export interface BearingsHumanActiveEvent {
   timestamp?: number;
 }
 
+export type BearingsContributionCadence = "on_change" | "when_non_empty" | "store_only";
+
+/**
+ * External extension contribution to the Bearings Information Store (`pi:bearings:contribute`, `protocol: 1`).
+ * Readers ignore unknown fields; writers emit known fields only.
+ */
+export interface BearingsContribution {
+  protocol: 1;
+  /** Per-extension / per-event identifier (`[a-z0-9][a-z0-9_-]{0,31}`), e.g. `"pi-tribune"`. */
+  id: string;
+  /** Stable channel key within the contributor (`[a-z][a-z0-9_-]{0,15}`), e.g. `"verdicts"`. */
+  key: string;
+  /** Lifecycle discriminant (`"set"` sets/updates; `"clear"` retracts from capsules while preserving store details). */
+  kind?: "set" | "clear";
+  /** Compact single-line value (`<= 64` chars at capsule render; full sanitized string kept in store). */
+  summary?: string | null;
+  /** Capsule emission cadence when opted in via `externalSignals`. Default `"on_change"`. */
+  cadence?: BearingsContributionCadence;
+  /** Structured telemetry exposed in `/bearings doctor` and `codemode` `bearings_telemetry` (0 prompt tokens). */
+  details?: Record<string, unknown>;
+  /** Optional staleness horizon in ms; absent = session-scoped. */
+  ttlMs?: number;
+  sessionId?: string;
+  /** Unix epoch milliseconds. */
+  timestamp: number;
+}
+
+export interface BearingsStoredContribution {
+  id: string;
+  key: string;
+  kind: "set" | "clear";
+  fullSummary: string;
+  sanitizedSummary: string;
+  renderedSummary: string;
+  truncated: boolean;
+  cadence: BearingsContributionCadence;
+  details?: Record<string, unknown>;
+  ttlMs?: number;
+  sessionId?: string;
+  timestamp: number;
+  updatedAt: number;
+  expired: boolean;
+}
+
 export interface BearingsTurnEvent {
   protocol: 1;
   source: "pi-bearings";
   sessionId?: string;
   triggerSource: BearingsTriggerSource;
   triggerSender?: string;
+  humanPresent: boolean;
   humanIdleMs: number | null;
   paneAttached: boolean | null;
   terminalFocused: boolean | null;
@@ -111,6 +200,16 @@ export interface SlowToolRecord {
   durationMs: number;
   isError: boolean;
   timestamp: number;
+  anomalyRatio?: number;
+}
+
+export interface ToolLatencyStats {
+  toolName: string;
+  count: number;
+  medianMs: number;
+  p95Ms: number;
+  maxMs: number;
+  lastMs: number;
 }
 
 export interface MidStreamOverlapRecord {
@@ -128,6 +227,18 @@ export interface CalendarRhythm {
   dateKey: string;
 }
 
+export interface BearingsProvenanceAtoms {
+  sessionId?: string;
+  sessionFile?: string;
+  cwd: string;
+  piVersion: string;
+  piBearingsVersion: string;
+  nodeVersion: string;
+  platform: string;
+  arch: string;
+  harnessEntry?: string;
+}
+
 export interface BearingsPersistedState {
   mode?: BearingsVerbosityMode;
   deadline?: BearingsDeadline | null;
@@ -135,7 +246,10 @@ export interface BearingsPersistedState {
   typingIndicator?: boolean;
   typingBrakeMs?: number;
   slowToolThresholdMs?: number;
+  toolAnomalyRatio?: number;
   cacheWarmthCues?: boolean;
+  externalSignals?: boolean | string[];
+  capsuleAtoms?: BearingsAtomId[] | null;
   lockModelOverrides?: boolean;
   lastModelReason?: string;
 }
@@ -144,6 +258,7 @@ export interface BearingsSnapshot {
   now: number;
   triggerSource: BearingsTriggerSource;
   triggerSender?: string;
+  humanPresent: boolean;
   humanIdleMs: number | null;
   resumeGapMs: number | null;
   paneAttached: boolean | null;
@@ -162,6 +277,11 @@ export interface BearingsSnapshot {
   slowTools: SlowToolRecord[];
   rhythm: CalendarRhythm;
   serviceTier: PiServiceTierStateSnapshot | null;
+  externalContributions: BearingsStoredContribution[];
+  externalSignals: boolean | string[];
+  capsuleAtoms: BearingsAtomId[] | null;
+  toolAnomalyRatio: number;
+  provenance: BearingsProvenanceAtoms;
   mode: BearingsVerbosityMode;
 }
 
@@ -178,4 +298,38 @@ export interface CapsuleRegimeKey {
   deadlineSignature: string;
   deadlineUrgency: string;
   serviceTierSignature: string;
+  externalSignature: string;
+  capsuleAtomsSignature: string;
+}
+
+export interface BearingsFeedbackProposal {
+  kind: BearingsFeedbackKind;
+  title: string;
+  observedFriction: string;
+  epistemicWhy: string;
+  alternativesConsidered: string;
+  falsifierOrRisk: string;
+  author: string;
+}
+
+export interface BearingsFeedbackReport {
+  schema: typeof BEARINGS_REPORT_SCHEMA;
+  templateVersion: typeof BEARINGS_REPORT_TEMPLATE_VERSION;
+  id: string;
+  generatedAt: string;
+  source: BearingsFeedbackSource;
+  harnessTelemetry: {
+    piBearingsVersion: string;
+    piVersion: string;
+    nodeVersion: string;
+    platform: string;
+    arch: string;
+    provider: string;
+    modelId: string;
+    thinkingLevel?: string;
+    serviceTier?: string;
+    triggerSource: BearingsTriggerSource;
+    turnCount: number;
+  };
+  proposal: BearingsFeedbackProposal;
 }

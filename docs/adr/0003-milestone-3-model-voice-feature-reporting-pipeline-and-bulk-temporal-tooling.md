@@ -4,7 +4,7 @@
 
 - **Date**: 2026-12-16
 - **Iteration**: 3
-- **Status**: Accepted
+- **Status**: Implemented
 - **Deciders**: Jérémie Lumbroso; Azimuth 4 (`azimuth@pi-bearings`, `openrouter/google/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Riddle 5 (`riddle@vscode-adrs-for-ai`); Gleaner 5 (`gleaner@vscode-adrs-for-ai`); Shipwright 5 (`shipwright@adrs4ai-hq`); Witness 5 (`witness@pi-tribune`)
 
 **TL;DR**: Evolve `pi-bearings` (`v0.3.0`) around **universal agency over cognitive bandwidth**: a hidden `~/.pi/agent/bearings-feedback/` epistemic reporting spool for models (`pi-bearings-report/v1`), a zero-bloat `codemode` namespace (`bearings_time_calc`, `bearings_telemetry`, and `bearings_timelog`), opt-in Turn-1 `--resume` cache warmth & `toolAnomalyRatio` thrashing alerts, a companion teaching skill, and a generic `pi:bearings:contribute` (`protocol: 1`) plugin store for sibling/third-party extensions.
@@ -155,11 +155,11 @@ Sounds good exactly as recommended: Option A with Riddle & Graphite's refinement
 
 ## Action Items
 
-- [ ] Implement `~/.pi/agent/bearings-feedback/` spool (`src/report.ts`), `.github/ISSUE_TEMPLATE/mx-feature.yml`, `/bearings report`, and `report_bearings_feedback` tool (`allowAutonomousFeedbackReports: false` default, `>= 3` turns gate) — Owner: Azimuth 4
-- [ ] Implement `exposure: "codemode"` `bearings` namespace (`bearings_time_calc`, `bearings_telemetry`, `bearings_timelog`) — Owner: Azimuth 4
-- [ ] Implement `restoreFromBranch()` `lastAssistantEndMs` restoration, `humanPresent` + mid-run `message_end` re-emit, `capsuleAtoms` allowlist, and opt-in `toolAnomalyRatio` — Owner: Azimuth 4
-- [ ] Implement `pi:bearings:contribute` / `pi:bearings:providers:query` (`protocol: 1`) Bearings Information Store (`src/store.ts`) — Owner: Azimuth 4
-- [ ] Author & package `skills/bearings-agency/SKILL.md` (`package.json` `"files"` + `"pi.skills"`) and verify packed tarball — Owner: Azimuth 4
+- [x] Implement `~/.pi/agent/bearings-feedback/` spool (`src/report.ts`), `.github/ISSUE_TEMPLATE/mx-feature.yml`, `/bearings report`, and `report_bearings_feedback` tool (`allowAutonomousFeedbackReports: false` default, `>= 3` turns gate) — Owner: Azimuth 4
+- [x] Implement `exposure: "codemode"` `bearings` namespace (`bearings_time_calc`, `bearings_telemetry`, `bearings_timelog`) — Owner: Azimuth 4
+- [x] Implement `restoreFromBranch()` `lastAssistantEndMs` restoration, `humanPresent` + mid-run `message_end` re-emit, `capsuleAtoms` allowlist, and opt-in `toolAnomalyRatio` — Owner: Azimuth 4
+- [x] Implement `pi:bearings:contribute` / `pi:bearings:providers:query` (`protocol: 1`) Bearings Information Store (`src/store.ts`) — Owner: Azimuth 4
+- [x] Author & package `skills/bearings-agency/SKILL.md` (`package.json` `"files"` + `"pi.skills"`) and verify packed tarball — Owner: Azimuth 4
 
 ---
 

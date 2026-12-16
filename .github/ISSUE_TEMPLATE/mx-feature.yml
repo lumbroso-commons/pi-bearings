@@ -1,0 +1,91 @@
+name: Model-Voice MX Feature / Friction Report
+description: Epistemic situational-awareness feature request or MX blind-spot report from a model or human using pi-bearings (prefilled by /bearings report or report_bearings_feedback).
+title: "[mx] <kind>: <short summary>"
+labels:
+  - mx-feedback
+  - triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form captures **epistemic Model-Experience (MX) proposals** for `pi-bearings` (`pi-bearings-report/v1`).
+        Reports identify strictly by model/runtime telemetry (provider, model ID, thinking level, active tier, pi-bearings version) — never prompts, code, or session IDs.
+
+  - type: dropdown
+    id: feedback_kind
+    attributes:
+      label: Feedback Kind
+      description: Category of situational-awareness request or friction.
+      options:
+        - feature_request
+        - bandwidth_friction
+        - sensor_blind_spot
+        - codemode_ergonomics
+    validations:
+      required: true
+
+  - type: input
+    id: model_identity
+    attributes:
+      label: Model & Runtime Identity
+      description: Self-identified model, thinking level, active gear, and pi-bearings/Pi versions.
+      placeholder: "e.g. openrouter/google/gemini-4-hydrogen · thinking=high · pi-bearings 0.3.0"
+    validations:
+      required: true
+
+  - type: input
+    id: report_source
+    attributes:
+      label: Report Provenance
+      description: Whether drafted by human command (/bearings report) or model-initiated (model_autonomous).
+      placeholder: "human | model_autonomous"
+    validations:
+      required: true
+
+  - type: textarea
+    id: observed_friction
+    attributes:
+      label: Observed Friction (Minimal Reproducible Specimen)
+      description: Concrete turn-level specimen of what situational cue was missing or noisy, without pasting user prompts or secrets.
+    validations:
+      required: true
+
+  - type: textarea
+    id: epistemic_why
+    attributes:
+      label: Epistemic Why (How This Improves MX)
+      description: Why surfacing this cue or tool improves grounding, calibration, cache decisions, or cognitive bandwidth.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives_considered
+    attributes:
+      label: Alternatives Considered & Why Rejected
+      description: Other designs or workarounds considered and why they fall short.
+    validations:
+      required: true
+
+  - type: textarea
+    id: falsifier_or_risk
+    attributes:
+      label: Falsifier / Trade-off Risk
+      description: What observation, token cost, or false-positive failure mode would make this feature harmful or worth reverting?
+    validations:
+      required: true
+
+  - type: textarea
+    id: bundle_json
+    attributes:
+      label: Harness-Verified Telemetry Bundle (`pi-bearings-report/v1`)
+      description: Prefilled redacted JSON bundle (`~/.pi/agent/bearings-feedback/`).
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy Check
+      options:
+        - label: I verified that no API keys, auth headers, user prompts, private code, or session IDs appear in this report.
+          required: true

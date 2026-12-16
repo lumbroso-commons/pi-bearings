@@ -14,6 +14,7 @@ function makeSnapshot(overrides: Partial<BearingsSnapshot> = {}): BearingsSnapsh
   return {
     now,
     triggerSource: "human_interactive",
+    humanPresent: true,
     humanIdleMs: 0,
     resumeGapMs: null,
     paneAttached: true,
@@ -32,6 +33,20 @@ function makeSnapshot(overrides: Partial<BearingsSnapshot> = {}): BearingsSnapsh
     slowTools: [],
     rhythm: computeCalendarRhythm(now),
     serviceTier: null,
+    externalContributions: [],
+    externalSignals: ["pi-gear"],
+    capsuleAtoms: null,
+    toolAnomalyRatio: 0,
+    provenance: {
+      sessionId: "sess-cap-1",
+      sessionFile: "/tmp/sess.jsonl",
+      cwd: "/tmp/project",
+      piVersion: "1.10.0",
+      piBearingsVersion: "0.3.0",
+      nodeVersion: "v22.0.0",
+      platform: "darwin",
+      arch: "arm64",
+    },
     mode: "quiet",
     ...overrides,
   };
@@ -126,22 +141,35 @@ describe("Capsules & Regime Transitions", () => {
     expect(capsule).toContain("screen,ssh");
 
     const doctor = formatBearingsDoctorReport({
-      version: "0.2.0",
+      version: "0.3.0",
       snapshot: coldSnap,
       loadedConfigPaths: ["/home/u/.pi/agent/bearings.json"],
       lockModelOverrides: false,
       typingIndicator: true,
       typingBrakeMs: 1500,
       slowToolThresholdMs: 2000,
+      toolAnomalyRatio: 3.0,
       footerStatus: true,
       cacheWarmingConditioning: true,
+      allowAutonomousFeedbackReports: false,
       lastModelReason: "pairing sprint",
     });
-    expect(doctor).toContain("[pi-bearings v0.2.0] doctor");
+    expect(doctor).toContain("[pi-bearings v0.3.0] doctor");
     expect(doctor).toContain("model_overrides=unlocked");
     expect(doctor).toContain("mux=screen · ssh=true");
     expect(doctor).toContain("editor_draft=27ch");
     expect(doctor).toContain("cache: warmth=cold (ttl=300s)");
     expect(/[\u{1F300}-\u{1FAFF}]/u.test(doctor)).toBe(false);
+
+    // Custom capsuleAtoms allowlist projects selected provenance & external atoms cleanly
+    const customSnap = makeSnapshot({
+      capsuleAtoms: ["trigger", "pi_version", "session_id", "external"],
+    });
+    const customCap = formatBearingsCapsule(customSnap, {
+      externalSegments: ["pi-tribune.verdicts=2"],
+    });
+    expect(customCap).toBe(
+      "[bearings: trigger=human_interactive · pi=1.10.0 · session_id=sess-cap-1 · pi-tribune.verdicts=2]",
+    );
   });
 });

@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { MidStreamOverlapRecord, SlowToolRecord } from "./types.ts";
+import type { MidStreamOverlapRecord, SlowToolRecord, ToolLatencyStats } from "./types.ts";
 
 export const BEARINGS_STATUS_KEY = "00-bearings-wrote" as const;
 export const FOOTER_TICK_INTERVAL_MS = 15_000;
@@ -8,6 +8,9 @@ export const SLOW_TOOL_THRESHOLD_MS = 2_000;
 const MAX_STORED_OVERLAPS = 200;
 const MAX_STORED_ASSISTANT_ENDS = 200;
 const MAX_PENDING_SLOW_TOOLS = 10;
+const MAX_SAMPLES_PER_TOOL = 50;
+const MIN_SAMPLES_FOR_ANOMALY = 3;
+const MIN_ANOMALY_DURATION_MS = 1_000;
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -88,6 +91,20 @@ export function formatOverlapAnnotation(record: MidStreamOverlapRecord): string 
 export interface CausalityTrackerOptions {
   now?: () => number;
   slowToolThresholdMs?: number;
+  toolAnomalyRatio?: number;
+}
+
+function computePercentile(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return sorted[idx] ?? 0;
+}
+
+function computeMedian(sorted: readonly number[]): number {
+  if (sorted.length === 0) return 0;
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid] ?? 0;
+  return Math.round(((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2);
 }
 
 /**
@@ -97,6 +114,7 @@ export interface CausalityTrackerOptions {
 export class CausalityTracker {
   private readonly now: () => number;
   private slowToolThresholdMs: number;
+  private toolAnomalyRatio: number;
 
   private lastAssistantMessageTs: number | null = null;
   private lastAssistantEndMs: number | null = null;
@@ -114,15 +132,23 @@ export class CausalityTracker {
   private inFlightToolStarts = new Map<string, number>();
   private pendingSlowTools: SlowToolRecord[] = [];
   private recentSlowTools: SlowToolRecord[] = [];
+  private toolDurationHistory = new Map<string, number[]>();
 
   constructor(options: CausalityTrackerOptions = {}) {
     this.now = options.now ?? (() => Date.now());
     this.slowToolThresholdMs = options.slowToolThresholdMs ?? SLOW_TOOL_THRESHOLD_MS;
+    this.toolAnomalyRatio = options.toolAnomalyRatio ?? 0;
   }
 
   setSlowToolThresholdMs(ms: number): void {
     if (Number.isFinite(ms) && ms >= 0) {
       this.slowToolThresholdMs = ms;
+    }
+  }
+
+  setToolAnomalyRatio(ratio: number): void {
+    if (Number.isFinite(ratio) && ratio >= 0) {
+      this.toolAnomalyRatio = ratio;
     }
   }
 
@@ -136,6 +162,11 @@ export class CausalityTracker {
     this.inFlightToolStarts.clear();
     this.pendingSlowTools = [];
     this.recentSlowTools = [];
+    this.toolDurationHistory.clear();
+  }
+
+  setLastAssistantEndMs(ts: number | null): void {
+    this.lastAssistantEndMs = ts;
   }
 
   setLastAssistantMessageTs(ts: number | null): void {
@@ -317,19 +348,41 @@ export class CausalityTracker {
           ? Math.max(0, nowMs - startMs)
           : undefined;
 
-    if (
-      this.slowToolThresholdMs === 0 ||
-      durationMs === undefined ||
-      durationMs < this.slowToolThresholdMs
-    ) {
+    if (durationMs === undefined) {
+      return null;
+    }
+
+    const rounded = Math.round(durationMs);
+    const history = this.toolDurationHistory.get(toolName) ?? [];
+    let anomalyRatio: number | undefined;
+    if (this.toolAnomalyRatio > 0 && history.length >= MIN_SAMPLES_FOR_ANOMALY) {
+      const sorted = [...history].sort((a, b) => a - b);
+      const medianMs = computeMedian(sorted);
+      if (medianMs > 0) {
+        const ratio = rounded / medianMs;
+        if (ratio >= this.toolAnomalyRatio && rounded >= MIN_ANOMALY_DURATION_MS) {
+          anomalyRatio = Math.round(ratio * 10) / 10;
+        }
+      }
+    }
+
+    history.push(rounded);
+    if (history.length > MAX_SAMPLES_PER_TOOL) {
+      history.shift();
+    }
+    this.toolDurationHistory.set(toolName, history);
+
+    const hitsThreshold = this.slowToolThresholdMs > 0 && rounded >= this.slowToolThresholdMs;
+    if (!hitsThreshold && anomalyRatio === undefined) {
       return null;
     }
 
     const record: SlowToolRecord = {
       toolName,
-      durationMs: Math.round(durationMs),
+      durationMs: rounded,
       isError,
       timestamp: nowMs,
+      ...(anomalyRatio !== undefined ? { anomalyRatio } : {}),
     };
     this.pendingSlowTools.push(record);
     if (this.pendingSlowTools.length > MAX_PENDING_SLOW_TOOLS) {
@@ -340,6 +393,30 @@ export class CausalityTracker {
       this.recentSlowTools.shift();
     }
     return record;
+  }
+
+  getToolStats(toolName: string): ToolLatencyStats | null {
+    const history = this.toolDurationHistory.get(toolName);
+    if (!history || history.length === 0) return null;
+    const sorted = [...history].sort((a, b) => a - b);
+    return {
+      toolName,
+      count: history.length,
+      medianMs: computeMedian(sorted),
+      p95Ms: computePercentile(sorted, 0.95),
+      maxMs: sorted[sorted.length - 1] ?? 0,
+      lastMs: history[history.length - 1] ?? 0,
+    };
+  }
+
+  getAllToolStats(): ToolLatencyStats[] {
+    const stats: ToolLatencyStats[] = [];
+    for (const toolName of this.toolDurationHistory.keys()) {
+      const s = this.getToolStats(toolName);
+      if (s) stats.push(s);
+    }
+    stats.sort((a, b) => b.count - a.count || a.toolName.localeCompare(b.toolName));
+    return stats;
   }
 
   peekPendingSlowTools(): SlowToolRecord[] {

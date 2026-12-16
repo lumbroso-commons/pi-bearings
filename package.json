@@ -1,6 +1,6 @@
 {
   "name": "pi-bearings",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Situational bearings for Pi: who triggered the turn, whether a human is present, true idle time, shared deadlines, stream causality.",
   "type": "module",
   "license": "MIT",
@@ -27,10 +27,14 @@
   "pi": {
     "extensions": [
       "./src/index.ts"
+    ],
+    "skills": [
+      "./skills"
     ]
   },
   "files": [
     "src",
+    "skills",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -43,7 +47,8 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": ">=1.0.0"
+    "@earendil-works/pi-coding-agent": ">=1.0.0",
+    "typebox": "*"
   },
   "devDependencies": {
     "@adrs4ai/docket": "0.1.1",

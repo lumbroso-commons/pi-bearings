@@ -1,0 +1,104 @@
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it } from "vitest";
+import { buildBranchTimelog, executeTimeCalcBatch } from "../src/timelog.ts";
+
+describe("Branch Timelog & Bulk Temporal Calculator", () => {
+  it("projects branch entries into chronological time blocks with triggerSource, toolNames, and compaction markers", () => {
+    const t0 = new Date(2026, 11, 16, 9, 0, 0).getTime();
+    const entries: SessionEntry[] = [
+      {
+        type: "message",
+        id: "e1",
+        parentId: null,
+        timestamp: new Date(t0).toISOString(),
+        message: { role: "user", content: [{ type: "text", text: "hello" }], timestamp: t0 } as never,
+      },
+      {
+        type: "message",
+        id: "e2",
+        parentId: "e1",
+        timestamp: new Date(t0 + 5_000).toISOString(),
+        message: {
+          role: "assistant",
+          provider: "openrouter",
+          model: "google/gemini-4-hydrogen",
+          content: [{ type: "toolCall", id: "tc1", name: "bash", arguments: {} }],
+          timestamp: t0 + 5_000,
+        } as never,
+      },
+      {
+        type: "message",
+        id: "e3",
+        parentId: "e2",
+        timestamp: new Date(t0 + 9_000).toISOString(),
+        message: {
+          role: "toolResult",
+          toolCallId: "tc1",
+          toolName: "bash",
+          durationMs: 3900,
+          content: [{ type: "text", text: "ok" }],
+          timestamp: t0 + 9_000,
+        } as never,
+      },
+      {
+        type: "compaction",
+        id: "c1",
+        parentId: "e3",
+        timestamp: new Date(t0 + 60_000).toISOString(),
+        summary: "summary",
+        firstKeptEntryId: "e3",
+        tokensBefore: 1000,
+      } as never,
+      {
+        type: "message",
+        id: "e4",
+        parentId: "c1",
+        timestamp: new Date(t0 + 120_000).toISOString(),
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "[wake from peer] status?" }],
+          timestamp: t0 + 120_000,
+        } as never,
+      },
+    ];
+
+    const log = buildBranchTimelog(entries, { includePreview: true });
+    expect(log.totalEntries).toBe(4);
+    expect(log.totalDurationMs).toBe(120_000);
+    expect(log.entries[0]?.triggerSource).toBe("human_interactive");
+    expect(log.entries[0]?.preview).toBe("hello");
+    expect(log.entries[1]?.toolNames).toEqual(["bash"]);
+    expect(log.entries[2]?.durationMs).toBe(3900);
+    expect(log.entries[3]?.triggerSource).toBe("peer_wake");
+    expect(log.entries[3]?.compactedBefore).toBe(true);
+
+    // Filter by turn range & role
+    const usersOnly = buildBranchTimelog(entries, { role: "user", turnStart: 2 });
+    expect(usersOnly.entries).toHaveLength(1);
+    expect(usersOnly.entries[0]?.turnIndex).toBe(4);
+  });
+
+  it("executes batch temporal math deterministically across ops", () => {
+    const now = Date.parse("2026-12-16T15:00:00.000Z");
+    const results = executeTimeCalcBatch(
+      [
+        { op: "now", timeZone: "America/New_York" },
+        { op: "delta", from: "2026-12-16T14:00:00Z", to: "2026-12-16T15:30:00Z" },
+        { op: "add", base: "2026-12-16T15:00:00Z", duration: "+1h45m" },
+        { op: "format_duration", ms: 3_720_000 },
+        { op: "convert_tz", timestamp: now, timeZone: "UTC" },
+        { op: "window_check", timestamp: now, startHHMM: "14:00", endHHMM: "18:00", timeZone: "UTC" },
+        { op: "deadline_status", target: "2026-12-16T16:15:00Z", now },
+      ],
+      now,
+    );
+
+    expect(results[0]).toMatchObject({ ok: true, timeZone: "America/New_York" });
+    expect(results[1]).toMatchObject({ ok: true, minutes: 90, compact: "1h 30m" });
+    expect(results[2]).toMatchObject({ ok: true, isoUtc: "2026-12-16T16:45:00.000Z" });
+    expect(results[3]).toMatchObject({ ok: true, compact: "1h 2m" });
+    expect(results[4]).toMatchObject({ ok: true, hhmm: "15:00", timeZone: "UTC" });
+    expect(results[5]).toMatchObject({ ok: true, inWindow: true });
+    expect(results[6]).toMatchObject({ ok: true, overdue: false, compact: "1h 15m" });
+  });
+});

@@ -1,8 +1,9 @@
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  SessionEntry,
-  ToolCallEvent,
+import {
+  VERSION as PI_CODING_AGENT_VERSION,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type SessionEntry,
+  type ToolCallEvent,
 } from "@earendil-works/pi-coding-agent";
 import {
   computeCapsuleRegimeKey,
@@ -18,11 +19,14 @@ import {
   findLatestAssistantTimestamp,
   formatWrittenStatus,
 } from "./causality.ts";
+import { registerBearingsCodemodeTools } from "./codemode.ts";
 import {
   DEFAULT_BEARINGS_CONFIG,
   MAX_TYPING_BRAKE_MS,
   clampTypingBrakeMs,
   loadBearingsConfig,
+  sanitizeCapsuleAtoms,
+  sanitizeExternalSignals,
   type BearingsConfig,
 } from "./config.ts";
 import {
@@ -38,13 +42,33 @@ import {
   evaluateCacheWarmth,
   matchTriggerFallback,
 } from "./presence.ts";
-import { registerSetBearingsTool, type SetBearingsInput, type SetBearingsStateView } from "./tool.ts";
+import {
+  buildFeedbackIssueUrl,
+  executeFeedbackReport,
+  findFeedbackReportById,
+  formatFeedbackMarkdown,
+  formatSpoolList,
+  listFeedbackSpool,
+  openIssueUrlInBrowser,
+  submitFeedbackViaGhCli,
+  writeFeedbackFiles,
+  type ReportExecFile,
+} from "./report.ts";
+import { BearingsInfoStore } from "./store.ts";
+import {
+  registerReportBearingsFeedbackTool,
+  registerSetBearingsTool,
+  type SetBearingsInput,
+  type SetBearingsStateView,
+} from "./tool.ts";
 import {
   BEARINGS_PROTOCOL_VERSION,
   BEARINGS_VERSION,
+  type BearingsAtomId,
   type BearingsDeadline,
   type BearingsHumanActiveEvent,
   type BearingsPersistedState,
+  type BearingsProvenanceAtoms,
   type BearingsQueryEvent,
   type BearingsSnapshot,
   type BearingsTriggerSource,
@@ -56,14 +80,28 @@ import {
 } from "./types.ts";
 
 export {
+  BEARINGS_ATOM_IDS,
+  BEARINGS_FEEDBACK_KINDS,
   BEARINGS_PROTOCOL_VERSION,
+  BEARINGS_REPORT_SCHEMA,
+  BEARINGS_REPORT_TEMPLATE_VERSION,
   BEARINGS_VERSION,
+  DEFAULT_CAPSULE_ATOMS,
+  type BearingsAtomId,
   type BearingsCacheWarmth,
+  type BearingsContribution,
+  type BearingsContributionCadence,
   type BearingsDeadline,
+  type BearingsFeedbackKind,
+  type BearingsFeedbackProposal,
+  type BearingsFeedbackReport,
+  type BearingsFeedbackSource,
   type BearingsHumanActiveEvent,
   type BearingsPersistedState,
+  type BearingsProvenanceAtoms,
   type BearingsQueryEvent,
   type BearingsSnapshot,
+  type BearingsStoredContribution,
   type BearingsTriggerClaim,
   type BearingsTriggerSource,
   type BearingsTurnEvent,
@@ -74,6 +112,7 @@ export {
   type MultiplexerKind,
   type PiServiceTierStateSnapshot,
   type SlowToolRecord,
+  type ToolLatencyStats,
   type TmuxAttachmentState,
   type TriggerFallbackPattern,
 } from "./types.ts";
@@ -95,9 +134,12 @@ export {
 } from "./causality.ts";
 export {
   DEFAULT_BEARINGS_CONFIG,
+  DEFAULT_FEEDBACK_REPO,
   MAX_TYPING_BRAKE_MS,
   clampTypingBrakeMs,
   loadBearingsConfig,
+  sanitizeCapsuleAtoms,
+  sanitizeExternalSignals,
   type BearingsConfig,
   type BearingsTriggerPatternConfig,
   type PartialBearingsConfig,
@@ -117,10 +159,70 @@ export {
   formatBearingsStatusReport,
   shouldEmitCapsule,
   type BearingsDoctorInfo,
+  type FormatCapsuleOptions,
 } from "./capsule.ts";
 export {
+  BearingsInfoStore,
+  CONTRIBUTION_ID_RE,
+  CONTRIBUTION_KEY_RE,
+  MAX_CONTRIBUTION_RENDER_CHARS,
+  isExternalSignalEnabled,
+  sanitizeContributionSummary,
+} from "./store.ts";
+export {
+  buildBranchTimelog,
+  executeTimeCalcBatch,
+  type BranchTimelogResult,
+  type BuildTimelogOptions,
+  type TimeCalcOp,
+  type TimelogEntry,
+} from "./timelog.ts";
+export {
+  BEARINGS_CODEMODE_NAMESPACE,
+  TimeCalcOutputSchema,
+  TimeCalcParamsSchema,
+  TelemetryOutputSchema,
+  TelemetryParamsSchema,
+  TimelogOutputSchema,
+  TimelogParamsSchema,
+  registerBearingsCodemodeTools,
+} from "./codemode.ts";
+export {
+  AUTONOMOUS_FEEDBACK_DEDUP_WINDOW_MS,
+  DEFAULT_AUTONOMOUS_FEEDBACK_MAX_PER_24H,
+  DEFAULT_MIN_TURNS_FOR_AUTONOMOUS,
+  MAX_GITHUB_URL_LENGTH,
+  MX_FEATURE_TEMPLATE,
+  balanceMarkdownCodeFences,
+  buildFeedbackIssueUrl,
+  checkOpenGitHubDuplicateBestEffort,
+  collectFeedbackBundle,
+  computeFeedbackSignature,
+  executeFeedbackReport,
+  findFeedbackReportById,
+  formatFeedbackMarkdown,
+  formatFeedbackTitle,
+  formatSpoolList,
+  generateFeedbackId,
+  isValidFeedbackKind,
+  listFeedbackSpool,
+  openIssueUrlInBrowser,
+  resolveFeedbackDirs,
+  sanitizeReportText,
+  submitFeedbackViaGhCli,
+  truncateAtFieldBoundary,
+  writeFeedbackFiles,
+  type CollectFeedbackInput,
+  type FeedbackReportedLedgerRecord,
+  type FeedbackSubmissionOutcome,
+  type ReportExecFile,
+} from "./report.ts";
+export {
+  ReportBearingsFeedbackParamsSchema,
   SetBearingsParamsSchema,
+  registerReportBearingsFeedbackTool,
   registerSetBearingsTool,
+  type ReportBearingsFeedbackInput,
   type SetBearingsInput,
   type SetBearingsStateView,
 } from "./tool.ts";
@@ -137,6 +239,9 @@ export interface PiBearingsOptions {
   now?: () => number;
   env?: Record<string, string | undefined>;
   agentDir?: string;
+  feedbackDir?: string;
+  reportedLogPath?: string;
+  execFileImpl?: ReportExecFile;
   config?: Partial<BearingsConfig>;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
@@ -205,6 +310,10 @@ export default function piBearingsExtension(
   let config: BearingsConfig = {
     ...DEFAULT_BEARINGS_CONFIG,
     ...options.config,
+    externalSignals:
+      options.config?.externalSignals !== undefined
+        ? options.config.externalSignals
+        : [...(DEFAULT_BEARINGS_CONFIG.externalSignals as string[])],
     triggerPatterns: options.config?.triggerPatterns ?? [],
     loadedPaths: options.config?.loadedPaths ?? [],
   };
@@ -219,13 +328,20 @@ export default function piBearingsExtension(
   const causality = new CausalityTracker({
     now,
     slowToolThresholdMs: config.slowToolThresholdMs,
+    toolAnomalyRatio: config.toolAnomalyRatio,
   });
+  const store = new BearingsInfoStore({ now });
 
   let mode: BearingsVerbosityMode = config.mode;
   let typingIndicator: boolean = config.typingIndicator;
   let typingBrakeMs: number = config.typingBrakeMs;
   let slowToolThresholdMs: number = config.slowToolThresholdMs;
+  let toolAnomalyRatio: number = config.toolAnomalyRatio;
   let cacheWarmthCues: boolean = config.cacheWarmthCues;
+  let externalSignals: boolean | string[] = Array.isArray(config.externalSignals)
+    ? [...config.externalSignals]
+    : config.externalSignals;
+  let capsuleAtoms: BearingsAtomId[] | null = config.capsuleAtoms ? [...config.capsuleAtoms] : null;
   let lockModelOverrides: boolean = config.lockModelOverrides;
   let lastModelReason: string | undefined;
 
@@ -238,6 +354,8 @@ export default function piBearingsExtension(
   let lastCapsuleAtMs: number | null = null;
   let lastTurnEvent: BearingsTurnEvent | null = null;
   let lastTypingCueAt = 0;
+  let agentTurnCount = 0;
+  let awaitingInitialUserMessageEnd = false;
 
   let activeCtx: ExtensionContext | undefined;
   let footerTimer: ReturnType<typeof setInterval> | undefined;
@@ -249,7 +367,10 @@ export default function piBearingsExtension(
       typingIndicator,
       typingBrakeMs,
       slowToolThresholdMs,
+      toolAnomalyRatio,
       cacheWarmthCues,
+      externalSignals: Array.isArray(externalSignals) ? [...externalSignals] : externalSignals,
+      capsuleAtoms: capsuleAtoms ? [...capsuleAtoms] : null,
       lockModelOverrides,
     };
   }
@@ -261,7 +382,10 @@ export default function piBearingsExtension(
       typingIndicator,
       typingBrakeMs,
       slowToolThresholdMs,
+      toolAnomalyRatio,
       cacheWarmthCues,
+      externalSignals: Array.isArray(externalSignals) ? [...externalSignals] : externalSignals,
+      capsuleAtoms: capsuleAtoms ? [...capsuleAtoms] : null,
       lockModelOverrides,
       ...(lastModelReason ? { lastModelReason } : {}),
       ...(presence.getLastHumanInteractiveAt() !== null
@@ -327,6 +451,14 @@ export default function piBearingsExtension(
     config = {
       ...loaded,
       ...options.config,
+      externalSignals:
+        options.config?.externalSignals !== undefined
+          ? options.config.externalSignals
+          : loaded.externalSignals,
+      capsuleAtoms:
+        options.config?.capsuleAtoms !== undefined
+          ? options.config.capsuleAtoms
+          : loaded.capsuleAtoms,
       triggerPatterns: [
         ...(options.config?.triggerPatterns ?? []),
         ...loaded.triggerPatterns,
@@ -340,20 +472,30 @@ export default function piBearingsExtension(
       awayStopIdleMs: config.awayStopIdleMs,
     });
     slowToolThresholdMs = config.slowToolThresholdMs;
+    toolAnomalyRatio = config.toolAnomalyRatio;
     causality.setSlowToolThresholdMs(slowToolThresholdMs);
+    causality.setToolAnomalyRatio(toolAnomalyRatio);
   }
 
   function restoreFromBranch(ctx: ExtensionContext): void {
     presence.resetSession();
     causality.resetSession();
+    store.clear();
+
     mode = config.mode;
     typingIndicator = config.typingIndicator;
     typingBrakeMs = config.typingBrakeMs;
     slowToolThresholdMs = config.slowToolThresholdMs;
+    toolAnomalyRatio = config.toolAnomalyRatio;
     cacheWarmthCues = config.cacheWarmthCues;
+    externalSignals = Array.isArray(config.externalSignals)
+      ? [...config.externalSignals]
+      : config.externalSignals;
+    capsuleAtoms = config.capsuleAtoms ? [...config.capsuleAtoms] : null;
     lockModelOverrides = config.lockModelOverrides;
     lastModelReason = undefined;
     causality.setSlowToolThresholdMs(slowToolThresholdMs);
+    causality.setToolAnomalyRatio(toolAnomalyRatio);
 
     activeDeadline = null;
     lastTriggerSource = "human_interactive";
@@ -362,8 +504,11 @@ export default function piBearingsExtension(
     lastCapsuleAtMs = null;
     lastTurnEvent = null;
     lastTypingCueAt = 0;
+    awaitingInitialUserMessageEnd = false;
 
     const entries = ctx.sessionManager.getBranch();
+    let assistantTurns = 0;
+
     for (const entry of entries) {
       if (entry.type === "custom") {
         if (entry.customType === STATE_ENTRY_TYPE && isRecord(entry.data)) {
@@ -385,8 +530,24 @@ export default function piBearingsExtension(
             slowToolThresholdMs = data.slowToolThresholdMs;
             causality.setSlowToolThresholdMs(slowToolThresholdMs);
           }
+          if (
+            typeof data.toolAnomalyRatio === "number" &&
+            Number.isFinite(data.toolAnomalyRatio) &&
+            data.toolAnomalyRatio >= 0
+          ) {
+            toolAnomalyRatio = data.toolAnomalyRatio;
+            causality.setToolAnomalyRatio(toolAnomalyRatio);
+          }
           if (typeof data.cacheWarmthCues === "boolean") {
             cacheWarmthCues = data.cacheWarmthCues;
+          }
+          const ext = sanitizeExternalSignals(data.externalSignals);
+          if (ext !== undefined) {
+            externalSignals = ext;
+          }
+          const atoms = sanitizeCapsuleAtoms(data.capsuleAtoms);
+          if (atoms !== undefined) {
+            capsuleAtoms = atoms;
           }
           if (typeof data.lockModelOverrides === "boolean") {
             lockModelOverrides = data.lockModelOverrides;
@@ -424,31 +585,63 @@ export default function piBearingsExtension(
             });
           }
         }
-      } else if (entry.type === "message" && entry.message.role === "user") {
-        const ts = getMessageTimestampMs(entry);
-        const text = extractUserText((entry.message as { content?: unknown }).content);
-        if (ts !== null && !matchTriggerFallback(text, activePatterns)) {
-          presence.restoreLastHumanInteractiveAt(ts);
+      } else if (entry.type === "message") {
+        if (entry.message.role === "user") {
+          const ts = getMessageTimestampMs(entry);
+          const text = extractUserText((entry.message as { content?: unknown }).content);
+          if (ts !== null && !matchTriggerFallback(text, activePatterns)) {
+            presence.restoreLastHumanInteractiveAt(ts);
+          }
+        } else if (entry.message.role === "assistant") {
+          assistantTurns += 1;
         }
       }
     }
 
+    agentTurnCount = assistantTurns;
     const latestAssistant = findLatestAssistantTimestamp(entries);
     causality.setLastAssistantMessageTs(latestAssistant);
+    // Restore lastAssistantEndMs so Turn-1 cacheWarmth is accurate across `pi --resume`!
+    causality.setLastAssistantEndMs(latestAssistant);
   }
 
   function isReadOnlyToolCall(event: ToolCallEvent): boolean {
-    if (event.toolName === "set_bearings") return true;
+    if (event.toolName === "set_bearings" || event.toolName === "report_bearings_feedback") {
+      return true;
+    }
     if (BUILTIN_READ_ONLY_TOOLS.has(event.toolName)) return true;
     if (typeof pi.getAllTools === "function") {
       try {
         const info = pi.getAllTools().find((t) => t.name === event.toolName);
         if (info?.annotations?.readOnlyHint === true) return true;
       } catch {
-        // Ignore if runtime is unbound
+        // Ignore if runtime unbound
       }
     }
     return false;
+  }
+
+  function getProvenanceAtoms(ctx: ExtensionContext | undefined): BearingsProvenanceAtoms {
+    let sessionId: string | undefined;
+    let sessionFile: string | undefined;
+    try {
+      sessionId = ctx?.sessionManager?.getSessionId?.();
+      sessionFile = ctx?.sessionManager?.getSessionFile?.();
+    } catch {
+      sessionId = undefined;
+      sessionFile = undefined;
+    }
+    return {
+      ...(sessionId ? { sessionId } : {}),
+      ...(sessionFile ? { sessionFile } : {}),
+      cwd: ctx?.cwd ?? process.cwd(),
+      piVersion: PI_CODING_AGENT_VERSION || "unknown",
+      piBearingsVersion: BEARINGS_VERSION,
+      nodeVersion: process.version,
+      platform: process.platform,
+      arch: process.arch,
+      ...(process.argv[1] ? { harnessEntry: process.argv[1] } : {}),
+    };
   }
 
   function buildSnapshot(params: {
@@ -471,18 +664,25 @@ export default function piBearingsExtension(
       lastAssistantEndMs: lastEndMs,
       nowMs: params.nowMs,
     });
+    const editorDraftLength = readEditorDraftLength(context);
+    const humanPresent = presence.computeHumanPresent({
+      mode: context?.mode ?? "tui",
+      editorDraftLength,
+      nowMs: params.nowMs,
+    });
 
     return {
       now: params.nowMs,
       triggerSource: params.triggerSource,
       ...(params.triggerSender ? { triggerSender: params.triggerSender } : {}),
+      humanPresent,
       humanIdleMs: params.humanIdleMs,
       resumeGapMs: params.resumeGapMs,
       paneAttached: tmux ? tmux.paneAttached : null,
       windowActive: tmux ? tmux.windowActive : null,
       terminalFocused: presence.getTerminalFocused(),
       lastKeystrokeAgeMs: presence.getLastKeystrokeAgeMs(params.nowMs),
-      editorDraftLength: readEditorDraftLength(context),
+      editorDraftLength,
       environment,
       cacheWarmth,
       cacheTtlSec,
@@ -494,6 +694,11 @@ export default function piBearingsExtension(
       slowTools: params.slowTools,
       rhythm: computeCalendarRhythm(params.nowMs),
       serviceTier,
+      externalContributions: store.getAllEntries(params.nowMs),
+      externalSignals: Array.isArray(externalSignals) ? [...externalSignals] : externalSignals,
+      capsuleAtoms: capsuleAtoms ? [...capsuleAtoms] : null,
+      toolAnomalyRatio,
+      provenance: getProvenanceAtoms(context),
       mode,
     };
   }
@@ -505,6 +710,7 @@ export default function piBearingsExtension(
       ...(sessionId ? { sessionId } : {}),
       triggerSource: snapshot.triggerSource,
       ...(snapshot.triggerSender ? { triggerSender: snapshot.triggerSender } : {}),
+      humanPresent: snapshot.humanPresent,
       humanIdleMs: snapshot.humanIdleMs,
       paneAttached: snapshot.paneAttached,
       terminalFocused: snapshot.terminalFocused,
@@ -531,7 +737,7 @@ export default function piBearingsExtension(
     }
   }
 
-  // --- Register model-agency tool (`set_bearings`) ---
+  // --- Register model-agency tools (`set_bearings`, `report_bearings_feedback`) & codemode ---
 
   if (typeof pi.registerTool === "function") {
     registerSetBearingsTool(pi, {
@@ -553,12 +759,72 @@ export default function piBearingsExtension(
           slowToolThresholdMs = Math.max(0, params.slowToolThresholdMs);
           causality.setSlowToolThresholdMs(slowToolThresholdMs);
         }
+        if (params.toolAnomalyRatio !== undefined && Number.isFinite(params.toolAnomalyRatio)) {
+          toolAnomalyRatio = Math.max(0, params.toolAnomalyRatio);
+          causality.setToolAnomalyRatio(toolAnomalyRatio);
+        }
         if (params.cacheWarmthCues !== undefined) cacheWarmthCues = params.cacheWarmthCues;
+        const ext = sanitizeExternalSignals(params.externalSignals);
+        if (ext !== undefined) externalSignals = ext;
+        const atoms = sanitizeCapsuleAtoms(params.capsuleAtoms);
+        if (atoms !== undefined) capsuleAtoms = atoms;
         lastModelReason = params.reason;
 
         persistState({ lastModelReason });
         return { ok: true, state: getToolStateView() };
       },
+    });
+
+    registerReportBearingsFeedbackTool(pi, {
+      submitAutonomousFeedback: async (proposal, ctx) => {
+        const tierLabel = serviceTier
+          ? `${serviceTier.displayLabel ?? serviceTier.requestedTier}${serviceTier.baselineTier ? ` (baseline=${serviceTier.baselineTier})` : ""}`
+          : undefined;
+
+        return executeFeedbackReport({
+          source: "model_autonomous",
+          proposal,
+          harnessTelemetry: {
+            piBearingsVersion: BEARINGS_VERSION,
+            piVersion: PI_CODING_AGENT_VERSION || "unknown",
+            provider: ctx.model?.provider ?? "unknown",
+            modelId: ctx.model?.id ?? "unknown",
+            ...(ctx.thinkingLevel ? { thinkingLevel: ctx.thinkingLevel } : {}),
+            ...(tierLabel ? { serviceTier: tierLabel } : {}),
+            triggerSource: lastTriggerSource,
+            turnCount: agentTurnCount,
+          },
+          allowAutonomousFeedbackReports: config.allowAutonomousFeedbackReports,
+          maxPer24h: config.autonomousFeedbackMaxPer24h,
+          minTurnsForAutonomousReport: config.minTurnsForAutonomousReport,
+          repoSlug: config.feedbackRepo,
+          ...(options.feedbackDir ? { feedbackDir: options.feedbackDir } : {}),
+          ...(options.reportedLogPath ? { reportedLogPath: options.reportedLogPath } : {}),
+          ...(options.agentDir ? { agentDir: options.agentDir } : {}),
+          env,
+          ...(options.execFileImpl ? { execFileImpl: options.execFileImpl } : {}),
+          nowMs: now(),
+        });
+      },
+    });
+
+    registerBearingsCodemodeTools(pi, {
+      now,
+      getSnapshot: (ctx) => {
+        const nowMs = now();
+        return buildSnapshot({
+          nowMs,
+          ctx,
+          triggerSource: lastTriggerSource,
+          ...(lastTriggerSender ? { triggerSender: lastTriggerSender } : {}),
+          humanIdleMs: presence.getCurrentHumanIdleMs(nowMs),
+          resumeGapMs: null,
+          queuedBeforePrevEndMs: lastTurnEvent?.queuedBeforePrevEndMs ?? causality.getLastQueuedOverlapMs(),
+          slowTools: causality.peekRecentSlowTools(),
+        });
+      },
+      getToolStats: () => causality.getAllToolStats(),
+      getFallbackPatterns: () => activePatterns,
     });
   }
 
@@ -567,6 +833,11 @@ export default function piBearingsExtension(
   pi.events?.on?.("pi:bearings:trigger", (raw: unknown) => {
     const sessionId = activeCtx?.sessionManager?.getSessionId?.();
     presence.recordTriggerClaim(raw, sessionId);
+  });
+
+  pi.events?.on?.("pi:bearings:contribute", (raw: unknown) => {
+    const sessionId = activeCtx?.sessionManager?.getSessionId?.();
+    store.ingest(raw, sessionId);
   });
 
   pi.events?.on?.("pi:bearings:human-active", (raw: unknown) => {
@@ -602,7 +873,7 @@ export default function piBearingsExtension(
       ...(lastTriggerSender ? { triggerSender: lastTriggerSender } : {}),
       humanIdleMs: presence.getCurrentHumanIdleMs(nowMs),
       resumeGapMs: null,
-      queuedBeforePrevEndMs: lastTurnEvent?.queuedBeforePrevEndMs ?? null,
+      queuedBeforePrevEndMs: lastTurnEvent?.queuedBeforePrevEndMs ?? causality.getLastQueuedOverlapMs(),
       slowTools: [],
     });
     pi.events.emit("pi:bearings:turn", buildTurnEvent(snapshot, currentSessionId));
@@ -624,14 +895,26 @@ export default function piBearingsExtension(
   pi.on("session_start", async (_event, ctx) => {
     refreshFromSession(ctx);
     await presence.sampleTmuxAttachment(pi.exec.bind(pi), env, true);
+    const sessionId = ctx.sessionManager.getSessionId();
     pi.events?.emit?.("pi:service-tier:query", {
       protocol: 1,
       requester: "pi-bearings",
+    });
+    pi.events?.emit?.("pi:bearings:providers:query", {
+      protocol: 1,
+      requester: "pi-bearings",
+      ...(sessionId ? { sessionId } : {}),
     });
   });
 
   pi.on("session_tree", async (_event, ctx) => {
     refreshFromSession(ctx);
+    const sessionId = ctx.sessionManager.getSessionId();
+    pi.events?.emit?.("pi:bearings:providers:query", {
+      protocol: 1,
+      requester: "pi-bearings",
+      ...(sessionId ? { sessionId } : {}),
+    });
   });
 
   pi.on("session_shutdown", async () => {
@@ -662,7 +945,7 @@ export default function piBearingsExtension(
 
   pi.on("message_end", async (event, ctx) => {
     activeCtx = ctx;
-    const msg = event.message as { role?: string; timestamp?: unknown };
+    const msg = event.message as { role?: string; timestamp?: unknown; content?: unknown };
     const nowMs = now();
 
     if (msg?.role === "assistant") {
@@ -676,6 +959,54 @@ export default function piBearingsExtension(
       if (overlap) {
         pi.appendEntry(OVERLAP_ENTRY_TYPE, overlap);
       }
+
+      if (awaitingInitialUserMessageEnd) {
+        awaitingInitialUserMessageEnd = false;
+        if (overlap) {
+          const snapshot = buildSnapshot({
+            nowMs,
+            ctx,
+            triggerSource: lastTriggerSource,
+            ...(lastTriggerSender ? { triggerSender: lastTriggerSender } : {}),
+            humanIdleMs: presence.getCurrentHumanIdleMs(nowMs),
+            resumeGapMs: null,
+            queuedBeforePrevEndMs: overlap.overlapMs,
+            slowTools: [],
+          });
+          const turnEvent = buildTurnEvent(snapshot, ctx.sessionManager.getSessionId());
+          lastTurnEvent = turnEvent;
+          pi.events?.emit?.("pi:bearings:turn", turnEvent);
+        }
+        return;
+      }
+
+      // Mid-run queued user message (steer / followUp / mid-run peer wake): resolve origin & re-emit
+      // pi:bearings:turn immediately so observers (like pi-tribune) see it BEFORE the next tool_call!
+      const promptText = extractUserText(msg.content);
+      const { resolution, humanIdleMs, resumeGapMs } = presence.resolveTurnOrigin({
+        messageType: "user",
+        promptText,
+        mode: ctx.mode,
+        nowMs,
+      });
+      lastTriggerSource = resolution.triggerSource;
+      lastTriggerSender = resolution.triggerSender;
+      if (resolution.triggerSource === "human_interactive") {
+        persistState({ lastHumanInteractiveAt: nowMs });
+      }
+      const snapshot = buildSnapshot({
+        nowMs,
+        ctx,
+        triggerSource: resolution.triggerSource,
+        ...(resolution.triggerSender ? { triggerSender: resolution.triggerSender } : {}),
+        humanIdleMs,
+        resumeGapMs,
+        queuedBeforePrevEndMs: overlap?.overlapMs ?? null,
+        slowTools: [],
+      });
+      const turnEvent = buildTurnEvent(snapshot, ctx.sessionManager.getSessionId());
+      lastTurnEvent = turnEvent;
+      pi.events?.emit?.("pi:bearings:turn", turnEvent);
     }
   });
 
@@ -744,8 +1075,9 @@ export default function piBearingsExtension(
   pi.on("before_agent_start", async (event, ctx) => {
     activeCtx = ctx;
     const nowMs = now();
+    agentTurnCount += 1;
+    awaitingInitialUserMessageEnd = event.messageType === "user";
 
-    // Refresh tmux attachment asynchronously (cached/debounced with bounded 400ms timeout)
     await presence.sampleTmuxAttachment(pi.exec.bind(pi), env);
 
     const promptText =
@@ -786,11 +1118,21 @@ export default function piBearingsExtension(
     lastTurnEvent = turnEvent;
     pi.events?.emit?.("pi:bearings:turn", turnEvent);
 
+    const isHeartbeat =
+      lastCapsuleAtMs !== null && nowMs - lastCapsuleAtMs >= 15 * 60_000;
+
     if (!shouldEmitCapsule(snapshot, lastEmittedRegime, lastCapsuleAtMs, config.resumeGapThresholdMs)) {
       return undefined;
     }
 
-    const capsuleText = formatBearingsCapsule(snapshot, config.resumeGapThresholdMs);
+    const externalSegments = store.getCapsuleSegments(externalSignals, nowMs, {
+      verbose: mode === "verbose",
+      heartbeat: isHeartbeat,
+    });
+    const capsuleText = formatBearingsCapsule(snapshot, {
+      resumeGapThresholdMs: config.resumeGapThresholdMs,
+      externalSegments,
+    });
     causality.consumePendingSlowTools();
     lastEmittedRegime = computeCapsuleRegimeKey(snapshot);
     lastCapsuleAtMs = nowMs;
@@ -819,11 +1161,13 @@ export default function piBearingsExtension(
 
   pi.registerCommand("bearings", {
     description:
-      'Situational bearings: /bearings [status | doctor | deadline <time> "<label>" | quiet | verbose | lock | unlock]',
+      'Situational bearings: /bearings [status | doctor | report ... | deadline <time> "<label>" | quiet | verbose | lock | unlock]',
     getArgumentCompletions: (prefix: string) => {
       const options = [
         { value: "status", label: "status — Show 1-line situational bearings" },
         { value: "doctor", label: "doctor — Show multi-line diagnostic readout" },
+        { value: "report list", label: "report list — List spooled MX feature/friction reports" },
+        { value: "report ", label: "report <ID> [--open | --gh] — Inspect or submit a spooled MX report" },
         { value: "deadline ", label: 'deadline <time> "<label>" — Set a shared deadline' },
         { value: "deadline clear", label: "deadline clear — Clear active deadline" },
         { value: "quiet", label: "quiet — Emit capsules on regime transitions only" },
@@ -868,8 +1212,10 @@ export default function piBearingsExtension(
               typingIndicator,
               typingBrakeMs,
               slowToolThresholdMs,
+              toolAnomalyRatio,
               footerStatus: config.footerStatus,
               cacheWarmingConditioning: config.cacheWarmingConditioning,
+              allowAutonomousFeedbackReports: config.allowAutonomousFeedbackReports,
               ...(lastModelReason ? { lastModelReason } : {}),
             }),
             "info",
@@ -878,6 +1224,90 @@ export default function piBearingsExtension(
         }
 
         sendReply(formatBearingsStatusReport(BEARINGS_VERSION, snapshot), "info");
+        return;
+      }
+
+      if (lower === "report" || lower.startsWith("report ")) {
+        const rest = trimmed.slice("report".length).trim();
+        const tokens = rest ? rest.split(/\s+/) : [];
+        const openBrowser = tokens.includes("--open");
+        const useGh = tokens.includes("--gh");
+        const fileFlagIdx = tokens.indexOf("--file");
+        const outFile =
+          fileFlagIdx !== -1 && tokens[fileFlagIdx + 1] ? tokens[fileFlagIdx + 1] : undefined;
+
+        const positional = tokens.filter(
+          (t, i) =>
+            !t.startsWith("--") && (fileFlagIdx === -1 || i !== fileFlagIdx + 1),
+        );
+        const sub = positional[0];
+
+        const spoolOpts = {
+          ...(options.feedbackDir ? { feedbackDir: options.feedbackDir } : {}),
+          ...(options.agentDir ? { agentDir: options.agentDir } : {}),
+          env,
+        };
+
+        if (!sub || sub.toLowerCase() === "list") {
+          const list = listFeedbackSpool({ ...spoolOpts, limit: 15 });
+          sendReply(formatSpoolList(list), "info");
+          return;
+        }
+
+        const matched = findFeedbackReportById(sub, spoolOpts);
+        if (!matched) {
+          sendReply(
+            `[pi-bearings v${BEARINGS_VERSION}] No spooled report matching "${sub}". Run /bearings report list.`,
+            "warning",
+          );
+          return;
+        }
+
+        const written = writeFeedbackFiles(matched, {
+          ...spoolOpts,
+          ...(outFile ? { outputPath: outFile } : {}),
+        });
+        const { url, truncated } = buildFeedbackIssueUrl(matched, config.feedbackRepo);
+
+        if (openBrowser) {
+          const opened = await openIssueUrlInBrowser(url, {
+            ...(options.execFileImpl ? { execFileImpl: options.execFileImpl } : {}),
+          });
+          if (!opened.ok) {
+            sendReply(
+              `[pi-bearings v${BEARINGS_VERSION}] Saved ${written.mdPath}, but browser open failed: ${opened.reason}\nURL: ${url}`,
+              "warning",
+            );
+            return;
+          }
+          sendReply(
+            `[pi-bearings v${BEARINGS_VERSION}] Opened GitHub form for ${matched.id}${truncated ? " (truncated URL)" : ""} · saved ${written.mdPath}`,
+            "info",
+          );
+          return;
+        }
+
+        if (useGh) {
+          const res = await submitFeedbackViaGhCli(matched, {
+            repoSlug: config.feedbackRepo,
+            bodyFilePath: written.mdPath,
+            ...(options.execFileImpl ? { execFileImpl: options.execFileImpl } : {}),
+          });
+          if (!res.ok) {
+            sendReply(
+              `[pi-bearings v${BEARINGS_VERSION}] gh submit failed (${res.code}): ${res.reason}\nSaved at ${written.mdPath}\nPrefilled URL: ${url}`,
+              "warning",
+            );
+            return;
+          }
+          sendReply(`[pi-bearings v${BEARINGS_VERSION}] Filed ${matched.id} → ${res.issueUrl}`, "info");
+          return;
+        }
+
+        sendReply(
+          `${formatFeedbackMarkdown(matched)}\n\nSaved: ${written.mdPath}\nPrefilled URL: ${url}`,
+          "info",
+        );
         return;
       }
 
@@ -923,7 +1353,7 @@ export default function piBearingsExtension(
       }
 
       sendReply(
-        `[pi-bearings v${BEARINGS_VERSION}] Unknown subcommand "${trimmed}". Use: status | doctor | deadline <time> "<label>" | deadline clear | quiet | verbose | lock | unlock`,
+        `[pi-bearings v${BEARINGS_VERSION}] Unknown subcommand "${trimmed}". Use: status | doctor | report [list|<id>] | deadline <time> "<label>" | deadline clear | quiet | verbose | lock | unlock`,
         "warning",
       );
     },

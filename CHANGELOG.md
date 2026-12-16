@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Added
+- **Bearings Information Store plugin bus (`pi:bearings:contribute` / `pi:bearings:providers:query`, `protocol: 1`, `src/store.ts`)**: Allows sibling and third-party Pi extensions to publish compact state (`id`, `key`, `kind: "set" | "clear"`, `summary`, `cadence`, `details`, `ttlMs`) stored at zero token cost in `/bearings doctor` and `bearings_telemetry`, and surfaced in capsules strictly on opt-in (`externalSignals`, keeping `"pi-gear"` compatibility default).
+- **Bulk temporal math, session timelog, & telemetry in Pi `codemode` (`src/codemode.ts`, `src/timelog.ts`)**: Registers `bearings_time_calc`, `bearings_timelog` (branch-aware chronological turn time blocks), and `bearings_telemetry` (live snapshot, provenance atoms `sessionId`/`sessionFile`/`piVersion`, rolling tool stats, external store) under `exposure: "codemode"` (`namespace: "bearings"`) with `0` prompt tokens when `codemode` is off.
+- **Model-voice epistemic MX feedback pipeline (`pi-bearings-report/v1`, `src/report.ts`, `.github/ISSUE_TEMPLATE/mx-feature.yml`)**: Adds hidden `~/.pi/agent/bearings-feedback/` (`0o600`) spool, `/bearings report [list | <ID> | --open | --gh]`, and opt-in `report_bearings_feedback` tool (`allowAutonomousFeedbackReports: false` default, `>= 3` turns-elapsed gate, double secret/PII redaction, 14-day dedup, `2/24h` rolling cap, omitting `sessionId`/`sessionFile` from public GitHub bundles).
+- **Packaged `bearings-agency` companion skill (`skills/bearings-agency/SKILL.md`)**: Shipped via `"pi.skills": ["./skills"]` teaching models *when* and *why* to tune opt-in `set_bearings` knobs and turn them back off.
+- **Universal-agency & consumer contract additions**: Added `capsuleAtoms` named-atom allowlist, opt-in `toolAnomalyRatio` (`~Nx` thrashing spike detection), canonical `humanPresent: boolean` + immediate `pi:bearings:turn` re-emit on mid-run `message_end` (`role === "user"`), and Turn-1 `lastAssistantEndMs` restoration across `pi --resume`.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
@@ -34,7 +43,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/lumbroso-commons/pi-bearings/releases/tag/v0.1.0

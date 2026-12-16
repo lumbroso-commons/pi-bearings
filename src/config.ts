@@ -1,13 +1,16 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type {
-  BearingsNonHumanTriggerSource,
-  BearingsVerbosityMode,
-  TriggerFallbackPattern,
+import {
+  BEARINGS_ATOM_IDS,
+  type BearingsAtomId,
+  type BearingsNonHumanTriggerSource,
+  type BearingsVerbosityMode,
+  type TriggerFallbackPattern,
 } from "./types.ts";
 
 export const MAX_TYPING_BRAKE_MS = 4_000;
+export const DEFAULT_FEEDBACK_REPO = "lumbroso-commons/pi-bearings";
 
 export interface BearingsTriggerPatternConfig {
   pattern: string;
@@ -24,9 +27,16 @@ export interface BearingsConfig {
   typingBrakeMs: number;
   lockModelOverrides: boolean;
   slowToolThresholdMs: number;
+  toolAnomalyRatio: number;
+  externalSignals: boolean | string[];
+  capsuleAtoms: BearingsAtomId[] | null;
   resumeGapThresholdMs: number;
   awayStopUnfocusedMs: number;
   awayStopIdleMs: number;
+  allowAutonomousFeedbackReports: boolean;
+  autonomousFeedbackMaxPer24h: number;
+  minTurnsForAutonomousReport: number;
+  feedbackRepo: string;
   triggerPatterns: TriggerFallbackPattern[];
   loadedPaths: string[];
 }
@@ -40,9 +50,16 @@ export interface PartialBearingsConfig {
   typingBrakeMs?: number;
   lockModelOverrides?: boolean;
   slowToolThresholdMs?: number;
+  toolAnomalyRatio?: number;
+  externalSignals?: boolean | string[];
+  capsuleAtoms?: BearingsAtomId[] | null;
   resumeGapThresholdMs?: number;
   awayStopUnfocusedMs?: number;
   awayStopIdleMs?: number;
+  allowAutonomousFeedbackReports?: boolean;
+  autonomousFeedbackMaxPer24h?: number;
+  minTurnsForAutonomousReport?: number;
+  feedbackRepo?: string;
   triggerPatterns?: BearingsTriggerPatternConfig[];
 }
 
@@ -55,9 +72,16 @@ export const DEFAULT_BEARINGS_CONFIG: BearingsConfig = {
   typingBrakeMs: 0,
   lockModelOverrides: false,
   slowToolThresholdMs: 2_000,
+  toolAnomalyRatio: 0,
+  externalSignals: ["pi-gear"],
+  capsuleAtoms: null,
   resumeGapThresholdMs: 15 * 60_000,
   awayStopUnfocusedMs: 5 * 60_000,
   awayStopIdleMs: 15 * 60_000,
+  allowAutonomousFeedbackReports: false,
+  autonomousFeedbackMaxPer24h: 2,
+  minTurnsForAutonomousReport: 3,
+  feedbackRepo: DEFAULT_FEEDBACK_REPO,
   triggerPatterns: [],
   loadedPaths: [],
 };
@@ -68,6 +92,8 @@ const VALID_NON_HUMAN_KINDS = new Set<BearingsNonHumanTriggerSource>([
   "rpc_or_cron",
   "headless_print",
 ]);
+
+const VALID_ATOM_ID_SET = new Set<string>(BEARINGS_ATOM_IDS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -114,6 +140,37 @@ export function clampTypingBrakeMs(raw: number): number {
   return Math.min(MAX_TYPING_BRAKE_MS, Math.round(raw));
 }
 
+export function sanitizeCapsuleAtoms(raw: unknown): BearingsAtomId[] | null | undefined {
+  if (raw === null) return null;
+  if (!Array.isArray(raw)) return undefined;
+  const out: BearingsAtomId[] = [];
+  const seen = new Set<BearingsAtomId>();
+  for (const item of raw) {
+    if (typeof item !== "string" || !VALID_ATOM_ID_SET.has(item)) continue;
+    const atom = item as BearingsAtomId;
+    if (!seen.has(atom)) {
+      seen.add(atom);
+      out.push(atom);
+    }
+  }
+  return out;
+}
+
+export function sanitizeExternalSignals(raw: unknown): boolean | string[] | undefined {
+  if (typeof raw === "boolean") return raw;
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 function applyLayer(target: BearingsConfig, layer: Record<string, unknown>): void {
   if (layer.mode === "quiet" || layer.mode === "verbose") {
     target.mode = layer.mode;
@@ -144,6 +201,21 @@ function applyLayer(target: BearingsConfig, layer: Record<string, unknown>): voi
     target.slowToolThresholdMs = layer.slowToolThresholdMs;
   }
   if (
+    typeof layer.toolAnomalyRatio === "number" &&
+    Number.isFinite(layer.toolAnomalyRatio) &&
+    layer.toolAnomalyRatio >= 0
+  ) {
+    target.toolAnomalyRatio = layer.toolAnomalyRatio;
+  }
+  const ext = sanitizeExternalSignals(layer.externalSignals);
+  if (ext !== undefined) {
+    target.externalSignals = ext;
+  }
+  const atoms = sanitizeCapsuleAtoms(layer.capsuleAtoms);
+  if (atoms !== undefined) {
+    target.capsuleAtoms = atoms;
+  }
+  if (
     typeof layer.resumeGapThresholdMs === "number" &&
     Number.isFinite(layer.resumeGapThresholdMs) &&
     layer.resumeGapThresholdMs >= 0
@@ -163,6 +235,26 @@ function applyLayer(target: BearingsConfig, layer: Record<string, unknown>): voi
     layer.awayStopIdleMs >= 0
   ) {
     target.awayStopIdleMs = layer.awayStopIdleMs;
+  }
+  if (typeof layer.allowAutonomousFeedbackReports === "boolean") {
+    target.allowAutonomousFeedbackReports = layer.allowAutonomousFeedbackReports;
+  }
+  if (
+    typeof layer.autonomousFeedbackMaxPer24h === "number" &&
+    Number.isFinite(layer.autonomousFeedbackMaxPer24h) &&
+    layer.autonomousFeedbackMaxPer24h >= 0
+  ) {
+    target.autonomousFeedbackMaxPer24h = Math.floor(layer.autonomousFeedbackMaxPer24h);
+  }
+  if (
+    typeof layer.minTurnsForAutonomousReport === "number" &&
+    Number.isFinite(layer.minTurnsForAutonomousReport) &&
+    layer.minTurnsForAutonomousReport >= 0
+  ) {
+    target.minTurnsForAutonomousReport = Math.floor(layer.minTurnsForAutonomousReport);
+  }
+  if (typeof layer.feedbackRepo === "string" && /^[^/\s]+\/[^/\s]+$/.test(layer.feedbackRepo.trim())) {
+    target.feedbackRepo = layer.feedbackRepo.trim();
   }
   const extraPatterns = compileTriggerPatterns(layer.triggerPatterns);
   if (extraPatterns.length > 0) {
@@ -184,6 +276,9 @@ export function loadBearingsConfig(options: {
   const env = options.env ?? process.env;
   const config: BearingsConfig = {
     ...DEFAULT_BEARINGS_CONFIG,
+    externalSignals: Array.isArray(DEFAULT_BEARINGS_CONFIG.externalSignals)
+      ? [...DEFAULT_BEARINGS_CONFIG.externalSignals]
+      : DEFAULT_BEARINGS_CONFIG.externalSignals,
     triggerPatterns: [],
     loadedPaths: [],
   };

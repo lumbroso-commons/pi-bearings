@@ -30,16 +30,24 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
 
 ```text
 /bearings                            # 1-line situational reading
-/bearings doctor                     # Multi-line diagnostic breakdown (config, presence, cache, lock)
+/bearings doctor                     # Multi-line diagnostic breakdown (config, presence, cache, provenance, store)
+/bearings report [list | <id>]       # Inspect or open/submit spooled MX feedback (~/.pi/agent/bearings-feedback/)
 /bearings deadline <time> "<label>"  # Set or update a shared deadline landmark
 /bearings deadline clear             # Clear the active deadline
 /bearings quiet | verbose            # Control transition-only vs. every-turn capsules
 /bearings lock | unlock              # Lock/unlock model parameter tuning via set_bearings
 ```
 
-## Model-Agency Tool (`set_bearings`)
+## Model-Agency Tool (`set_bearings`) & Universal-Design Posture
 
-Models can tune their own situational parameters (`mode`, `typingIndicator`, `typingBrakeMs`, `slowToolThresholdMs`, `cacheWarmthCues`) with a documented `reason` to match the current task and human presence — unless locked by the human via `/bearings lock` or `"lockModelOverrides": true` in `bearings.json`.
+Models can tune their own situational parameters (`mode`, `typingIndicator`, `typingBrakeMs`, `slowToolThresholdMs`, `toolAnomalyRatio`, `cacheWarmthCues`, `externalSignals`, `capsuleAtoms`) with a documented `reason` — unless locked by the human via `/bearings lock` or `"lockModelOverrides": true` in `bearings.json`.
+
+**What models are taught (`skills/bearings-agency/SKILL.md`)**: Every optional telemetry stream starts off by default. Models are explicitly instructed to leave optional channels off during ordinary short Q&A, keep `typingBrakeMs` at `0` in autonomous runs, never retry `set_bearings` after `/bearings lock`, and turn temporary diagnostic knobs (like `toolAnomalyRatio`) back off once finished.
+
+## Bulk Temporal `codemode` & Model-Voice MX Reporting
+
+- **`codemode` (`namespace: "bearings"`, `exposure: "codemode"`)**: Exposes `bearings_time_calc` (batch timestamp/timezone/delta/deadline math), `bearings_timelog` (branch turn time-block history), and `bearings_telemetry` (live snapshot, provenance atoms, rolling tool stats, plugin store) with **0 prompt tokens** when `codemode` is inactive.
+- **Model-Voice MX Feedback (`report_bearings_feedback`)**: Saves secret-redacted `pi-bearings-report/v1` epistemic proposals locally in `~/.pi/agent/bearings-feedback/` (`0o600`, omitting `sessionId`/`sessionFile` from public GitHub issues). Autonomous GitHub submission via `gh` is disabled by default (`"allowAutonomousFeedbackReports": false`).
 
 ---
 
@@ -57,6 +65,10 @@ Models can tune their own situational parameters (`mode`, `typingIndicator`, `ty
   "typingBrakeMs": 0,
   "lockModelOverrides": false,
   "slowToolThresholdMs": 2000,
+  "toolAnomalyRatio": 0,
+  "externalSignals": ["pi-gear"],
+  "capsuleAtoms": null,
+  "allowAutonomousFeedbackReports": false,
   "resumeGapThresholdMs": 900000,
   "awayStopUnfocusedMs": 300000,
   "awayStopIdleMs": 900000,
@@ -74,6 +86,10 @@ Models can tune their own situational parameters (`mode`, `typingIndicator`, `ty
 - `typingBrakeMs`: settle window in ms (`0` = off by default, max `4000`) to hold mutating tools briefly while active editor typing settles.
 - `lockModelOverrides`: set `true` to prevent model calls to `set_bearings` from altering bearings settings.
 - `slowToolThresholdMs`: minimum wall-clock tool duration in ms to surface in `slow_tools=` (`0` disables).
+- `toolAnomalyRatio`: opt-in ratio (`0` = off; e.g. `3.0`) to flag tools running `>= Nx` their session median.
+- `externalSignals`: controls which `pi:bearings:contribute` plugins appear in capsules (`["pi-gear"]` default, `true` for all, `false` for none).
+- `capsuleAtoms`: ordered array of named atoms (e.g. `["trigger", "local", "presence", "pi_version"]`) to customize capsule projection (`null` = default).
+- `allowAutonomousFeedbackReports`: set `true` to allow `report_bearings_feedback` to invoke `gh issue create` (default `false`; always saves locally first).
 - `triggerPatterns`: custom regex matchers (`kind`: `"peer_wake" | "async_callback" | "rpc_or_cron" | "headless_print"`; optional capture group 1 populates `triggerSender`).
 
 ---
@@ -82,9 +98,9 @@ Models can tune their own situational parameters (`mode`, `typingIndicator`, `ty
 
 `pi-bearings` is the **Sensor** alongside [`pi-gear`](https://github.com/lumbroso-commons/pi-gear) (the inference cost/time **Actuator**) and [`pi-tribune`](https://github.com/lumbroso-commons/pi-tribune) (permission **Thresholds** & Intent Co-Pilot):
 
-- **Emits `pi:bearings:turn` (`protocol: 1`)**: Broadcasts `{ triggerSource, triggerSender, humanIdleMs, paneAttached, terminalFocused, lastKeystrokeAgeMs, editorDraftLength, cacheWarmth, cacheTtlSec, queuedBeforePrevEndMs, activeDeadline }` (and replies immediately to `pi:bearings:query`) for `pi-gear` (autonomous night-shift `slow`/`flex` downshifts), `pi-tribune` (`<user_channel>` delegation coherence), and adaptive timed/async question queues.
-- **Subscribes to `pi:service-tier:state` (`protocol: 1`)**: Passively folds `pi-gear`'s `{ requestedTier, baselineTier, setter }` into one unified `[bearings: ...]` capsule when `pi-gear` is installed (`dependencies: {}`).
-- **Listens on `pi:bearings:trigger` & `pi:bearings:human-active` (`protocol: 1`)**: Allows inter-agent transports, webhooks, and interactive TUI modals (such as slash-command overlays that bypass `InputEvent`) to register structured turn triggers or human activity cleanly with zero string coupling.
+- **Emits `pi:bearings:turn` (`protocol: 1`)**: Broadcasts `{ triggerSource, triggerSender, humanPresent, humanIdleMs, paneAttached, terminalFocused, lastKeystrokeAgeMs, editorDraftLength, cacheWarmth, cacheTtlSec, queuedBeforePrevEndMs, activeDeadline }` (and replies immediately to `pi:bearings:query`, plus re-emits on mid-run `message_end` steers) for `pi-gear`, `pi-tribune`, `pi-soundings`, and other extensions.
+- **Bearings Information Store (`pi:bearings:contribute` & `pi:bearings:providers:query`, `protocol: 1`)**: Allows any Pi extension to publish compact state stored at zero token cost for `/bearings doctor` and `bearings_telemetry`, with opt-in capsule rendering (`externalSignals`), alongside passive `pi:service-tier:state` folding.
+- **Listens on `pi:bearings:trigger` & `pi:bearings:human-active` (`protocol: 1`)**: Allows inter-agent transports, webhooks, and interactive TUI modals to register structured turn triggers or human activity cleanly with zero string coupling.
 
 ---
 
@@ -92,6 +108,7 @@ Models can tune their own situational parameters (`mode`, `typingIndicator`, `ty
 
 - [`docs/adr/0001-founding-scope-situational-bearings-cache-safe-tail-capsules-and-ecosystem-event-bus.md`](docs/adr/0001-founding-scope-situational-bearings-cache-safe-tail-capsules-and-ecosystem-event-bus.md)
 - [`docs/adr/0002-milestone-2-general-situational-capabilities-keystroke-brake-cache-horizon-and-rich-diagnostics.md`](docs/adr/0002-milestone-2-general-situational-capabilities-keystroke-brake-cache-horizon-and-rich-diagnostics.md)
+- [`docs/adr/0003-milestone-3-model-voice-feature-reporting-pipeline-and-bulk-temporal-tooling.md`](docs/adr/0003-milestone-3-model-voice-feature-reporting-pipeline-and-bulk-temporal-tooling.md)
 - [`docs/research/2026-12-15-situational-awareness-beyond-token-stream/agent-situational-awareness-survey.md`](docs/research/2026-12-15-situational-awareness-beyond-token-stream/agent-situational-awareness-survey.md) — 1999–2026 HCI/systems literature & 8-harness audit (Horvitz, RIFTS, Lost Time, KV-cache prefix invariants)
 - [`docs/research/2026-12-13-pi-situational-awareness-prior-art-and-vision.md`](docs/research/2026-12-13-pi-situational-awareness-prior-art-and-vision.md) — 5,680-package `pi.dev` prior-art & gap analysis
 
