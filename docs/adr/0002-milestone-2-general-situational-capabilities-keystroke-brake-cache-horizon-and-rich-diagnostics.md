@@ -35,7 +35,7 @@
 - Any Milestone 2 addition must preserve `dependencies: {}`, zero `systemPrompt` / `pi.on("context")` prefix-folding regressions, and Strike №150 monochrome/no-emoji UI hygiene.
 - Any `tool_call` pause must be strictly bounded, abort-signal aware (`ctx.signal`), and skipped in non-TUI modes (`print`, `rpc`, `json`) and for read-only tools.
 
-**Confirm**: Confirm the three design choices below (`QST-TYPING-BRAKE`, `QST-CACHE-TTL-HORIZON`, `QST-DIAGNOSTICS-AND-MULTIPLEXERS`) before Milestone 2 implementation begins.
+**Confirm**: Confirm the three design choices below (`QST-TYPING-BRAKE`, `QST-CACHE-TTL-HORIZON`, `QST-RICH-DIAGNOSTICS`) before Milestone 2 implementation begins.
 
 ---
 
@@ -80,7 +80,7 @@ Options:
 
 ---
 
-### QST-DIAGNOSTICS-AND-MULTIPLEXERS: How should `/bearings` surface detailed diagnostics and non-`tmux` environment presence?
+### QST-RICH-DIAGNOSTICS: How should `/bearings` surface detailed diagnostics and non-`tmux` environment presence?
 - Status: unanswered
 - Why asking: Today `/bearings` emits a single compact notification line and only inspects `$TMUX`. General Pi users also work over SSH, GNU Screen, or Zellij and need an approachable way to inspect loaded `bearings.json` config, focus observation state, and recent slow tools.
 - Need: pick a letter (or override — an answer in any shape is complete)
@@ -104,7 +104,7 @@ Options:
 ### Iteration 1 (2026-12-16)
 - Trigger: `v0.1.1` shipped and OIDC-validated on npm; kickoff of Milestone 2 general-user capabilities.
 - Contributors: Azimuth 4 (`openrouter/google/gemini-4-hydrogen`)
-- Changes: Drafted ADR-0002 with three ORRCF questions (`QST-TYPING-BRAKE`, `QST-CACHE-TTL-HORIZON`, `QST-DIAGNOSTICS-AND-MULTIPLEXERS`).
+- Changes: Drafted ADR-0002 with three ORRCF questions (`QST-TYPING-BRAKE`, `QST-CACHE-TTL-HORIZON`, `QST-RICH-DIAGNOSTICS`).
 - Outcome: `Draft` — awaiting human answers on the three QSTs.
 
 ---
