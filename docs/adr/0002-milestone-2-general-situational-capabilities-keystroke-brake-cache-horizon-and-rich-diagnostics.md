@@ -42,7 +42,7 @@
 ## Questions
 
 ### QST-TYPING-BRAKE: Should `pi-bearings` hold mutating `tool_call`s briefly while the human is actively typing a draft in the TUI editor?
-- Status: unanswered
+- Status: answered
 - Why asking: Holding a `tool_call` handler adds a deliberate pause before side-effecting tools (`bash`, `powershell`, `edit`, `write`) when the human has unsubmitted text in the editor and typed within the last 1.5s. Whether this should be enabled by default, opt-in via `bearings.json`, hard-blocking, or telemetry-only directly shapes daily Pi UX.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -57,12 +57,24 @@ Options:
 **A — Soft pause with editor-draft guard.** *Rationale*: Gating on `ctx.ui.getEditorText().trim().length > 0` ensures arrow-key scrolling or terminal focus events (`\x1b[I`) never pause a tool call, while an abort-safe 1.5s settle window (capped at 4s) eliminates tool-vs.-keystroke races during fast `bash`/`edit` loops without breaking non-TUI runs (`rpc`/`print`) or read-only tools (`read`, `grep`, `find`, `ls`); users who dislike any pause can set `"typingBrakeMs": 0` in `bearings.json`. *Confidence*: 0.78 — because `ctx.ui.getEditorText()` and `ToolAnnotations.readOnlyHint` are verified present in `@earendil-works/pi-coding-agent` v1.8.0 `types.d.ts`, though live UX comfort during multi-tool runs remains to be dogfooded. *If wrong*: if dogfooding shows even draft-gated pauses feel sluggish when typing future-turn notes during long builds, flips to **B**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+The "brake" is a great idea, but, no, I think there's something objectionable about adding brakes to people's harness by default, uninvited, unexplained, undiscussed. But this feature is interesting, so here's what I would suggest:
+- Option B with as much telemetry as possible (as suggested Option D);
+- in particular, the important feature here is giving the model awareness that a user sent message was sent before another turn of theirs (which we already have I think?), so when a message that was sent before a message of their arrives, they understand the temporal order;
+- what we could add, as a feature, is a switchable "typing indicator": When the model is engaged in work, and the user is typing, we could slip a notification "Don't stop what you are doing, but know that the user is currently typing and may send a message shortly (time, current buffer size, last keystroke)" or something like that. It would be opt-in as well;
+- finally, here's the killer feature, in my opinion:
+   - allowing the model to turn these feature on/off depending on what they find their needs to be
+   - documenting what the options so the model can make informed decisions
+
+We saw this at work, when, in `pi-gear`, the package that federates/universalizes different token inference speed tiers, models have turned themselves down to "slow" to save cost when not engaged in urgent or interactive work with a human — we just needed to make the ability theirs. Here, I predict that when we give models the ability to fine-tune these parameters, and give them the option and why they might use each tool (important), then they'll choose the best options to any given circumstances.
+
+I think, given our philosophy (I guess in ThirdX echo), is increasingly about giving models full agency over parameters, I think we might consider an "off switch" that the human user can turn on, when they want to "lock" parameters/settings.
+
+Note: The "users who dislike any pause" will definitely turn it off, but there's a risk they might resent us making this feature opt-in, and their reaction might range from silently dropping our package, to hunting us down until the end of times for the impudence of slowing down their token churning!! So I'd be careful with that!
 
 ---
 
 ### QST-CACHE-TTL-HORIZON: Should `pi-bearings` track prompt-cache warm/cold horizon using `ctx.model.promptCache`?
-- Status: unanswered
+- Status: answered
 - Why asking: Pi v1.8.0 models optionally declare `promptCache?: { short?: number; long?: number }` (in seconds). Knowing whether the session crossed its cache-expiry boundary (e.g. `> 5m` idle) is useful both on the `pi:bearings:turn` event bus and optionally inside `[bearings: ...]` capsules, without coupling `pi-bearings` to any external tier extension.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -76,12 +88,12 @@ Options:
 **A — Bus + cold-cliff transition cue.** *Rationale*: `ctx.model.promptCache` is first-party Pi SDK metadata (`node_modules/@earendil-works/pi-coding-agent/docs/models.md:106`), and `pi-bearings` already holds `lastAssistantEndMs`; emitting `cacheWarmth` only when `promptCache` is declared avoids guessing and surfaces cache-cliff crossings to any extension or model with zero extra dependencies. *Confidence*: 0.82 — because the SDK metadata and timing state already exist in process, leaving only whether models benefit from seeing `cache=cold` in capsules. *If wrong*: if models act suboptimally or treat `cache=cold` as noise in transcripts, flips to **B**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, definitely Option A. Computing the data point and surfacing it are different decisions: We should strive to collect any data point that may be relevant to the model, and let them turn information streams on/off depending on what they find helpful. This might change in the context, situation, or role; it might change based on the model class or their context window size, and so on.
 
 ---
 
 ### QST-RICH-DIAGNOSTICS: How should `/bearings` surface detailed diagnostics and non-`tmux` environment presence?
-- Status: unanswered
+- Status: answered
 - Why asking: Today `/bearings` emits a single compact notification line and only inspects `$TMUX`. General Pi users also work over SSH, GNU Screen, or Zellij and need an approachable way to inspect loaded `bearings.json` config, focus observation state, and recent slow tools.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -95,7 +107,7 @@ Options:
 **B — Compact 1-line `/bearings` + `/bearings doctor` (with passive env detection).** *Rationale*: Pi's `ctx.ui.notify()` toast works best as a glanceable 1-line readout during routine checks, while a dedicated `/bearings doctor` subcommand gives users and bug-reporters full visibility into `bearings.json` layering, focus-event state, and non-`tmux` (`SSH`/`Screen`/`Zellij`) environment flags without shelling out. *Confidence*: 0.85 — because zero-cost env-var sensing adds no latency and separating `status` vs. `doctor` keeps both daily and debugging flows clean. *If wrong*: if users expect bare `/bearings` itself to display the full multi-line diagnostic panel, flips to **A**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+OK, deferring to your recommendation, Option B, as it seems to be giving distinguished/discernible jobs to the verbs.
 
 ---
 
