@@ -3,10 +3,14 @@ import { computeCalendarRhythm, formatDurationCompact, parseDeadlineTime } from 
 import { matchTriggerFallback } from "./presence.ts";
 import type { BearingsTriggerSource, TriggerFallbackPattern } from "./types.ts";
 
+export type TimelogOrigin = "human" | "assistant" | "tool" | "injected" | "system";
+
 export interface TimelogEntry {
   turnIndex: number;
   entryId: string;
-  role: "user" | "assistant" | "toolResult" | "custom";
+  role: "user" | "assistant" | "toolResult" | "custom" | "compaction";
+  origin: TimelogOrigin;
+  provenance: "observed" | "restored" | "summarized";
   triggerSource?: BearingsTriggerSource;
   triggerSender?: string;
   timestampMs: number;
@@ -16,6 +20,8 @@ export interface TimelogEntry {
   durationMs?: number;
   toolNames?: string[];
   model?: string;
+  tokensBefore?: number;
+  firstKeptEntryId?: string | null;
   compactedBefore?: boolean;
   preview?: string;
 }
@@ -66,7 +72,7 @@ function getEntryTimestampMs(entry: SessionEntry): number | null {
 }
 
 export interface BuildTimelogOptions {
-  role?: "user" | "assistant" | "toolResult" | "custom";
+  role?: "user" | "assistant" | "toolResult" | "custom" | "compaction";
   turnStart?: number;
   turnEnd?: number;
   limit?: number;
@@ -76,6 +82,9 @@ export interface BuildTimelogOptions {
 
 /**
  * Project a Pi branch into a chronological timelog of turns/entries for `codemode` inspection.
+ * Uses `entryId` as stable anchor (`turnIndex` is branch-relative across `/tree` switches),
+ * records per-block model attribution, surfaces explicit `compaction` boundaries, and shares
+ * `matchTriggerFallback` origin typing so timelog & `humanIdleMs` stay consistent.
  */
 export function buildBranchTimelog(
   branchEntries: readonly SessionEntry[],
@@ -89,6 +98,25 @@ export function buildBranchTimelog(
   for (const entry of branchEntries) {
     if (entry.type === "compaction") {
       sawCompaction = true;
+      const ts = getEntryTimestampMs(entry);
+      if (ts !== null) {
+        seq += 1;
+        const gapFromPrevMs = prevTs !== null ? Math.max(0, ts - prevTs) : null;
+        prevTs = ts;
+        all.push({
+          turnIndex: seq,
+          entryId: entry.id,
+          role: "compaction",
+          origin: "system",
+          provenance: "summarized",
+          timestampMs: ts,
+          isoUtc: new Date(ts).toISOString(),
+          localClock: formatLocalClock(ts),
+          gapFromPrevMs,
+          tokensBefore: entry.tokensBefore,
+          firstKeptEntryId: entry.firstKeptEntryId ?? null,
+        });
+      }
       continue;
     }
 
@@ -98,6 +126,7 @@ export function buildBranchTimelog(
     if (ts === null) continue;
 
     let role: TimelogEntry["role"];
+    let origin: TimelogOrigin;
     let triggerSource: BearingsTriggerSource | undefined;
     let triggerSender: string | undefined;
     let durationMs: number | undefined;
@@ -107,6 +136,7 @@ export function buildBranchTimelog(
 
     if (entry.type === "custom_message") {
       role = "custom";
+      origin = "injected";
       triggerSource = "async_callback";
       if (options.includePreview) {
         preview = extractTextPreview(entry.content);
@@ -122,15 +152,18 @@ export function buildBranchTimelog(
         const text = extractTextPreview(msg.content, 400) ?? "";
         const fallback = matchTriggerFallback(text, options.fallbackPatterns);
         if (fallback) {
+          origin = "injected";
           triggerSource = fallback.kind;
           triggerSender = fallback.sender;
         } else {
+          origin = "human";
           triggerSource = "human_interactive";
         }
         if (options.includePreview) {
           preview = extractTextPreview(msg.content);
         }
       } else if (role === "assistant") {
+        origin = "assistant";
         if (typeof msg.model === "string") {
           model = typeof msg.provider === "string" ? `${msg.provider}/${msg.model}` : msg.model;
         }
@@ -144,7 +177,8 @@ export function buildBranchTimelog(
         if (options.includePreview) {
           preview = extractTextPreview(msg.content);
         }
-      } else if (role === "toolResult") {
+      } else {
+        origin = "tool";
         if (typeof msg.toolName === "string") toolNames = [msg.toolName];
         if (typeof msg.durationMs === "number" && Number.isFinite(msg.durationMs)) {
           durationMs = Math.round(msg.durationMs);
@@ -163,6 +197,8 @@ export function buildBranchTimelog(
       turnIndex: seq,
       entryId: entry.id,
       role,
+      origin,
+      provenance: "restored",
       ...(triggerSource ? { triggerSource } : {}),
       ...(triggerSender ? { triggerSender } : {}),
       timestampMs: ts,

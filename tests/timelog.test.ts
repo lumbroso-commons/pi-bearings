@@ -63,19 +63,23 @@ describe("Branch Timelog & Bulk Temporal Calculator", () => {
     ];
 
     const log = buildBranchTimelog(entries, { includePreview: true });
-    expect(log.totalEntries).toBe(4);
+    expect(log.totalEntries).toBe(5);
     expect(log.totalDurationMs).toBe(120_000);
     expect(log.entries[0]?.triggerSource).toBe("human_interactive");
+    expect(log.entries[0]?.origin).toBe("human");
     expect(log.entries[0]?.preview).toBe("hello");
     expect(log.entries[1]?.toolNames).toEqual(["bash"]);
     expect(log.entries[2]?.durationMs).toBe(3900);
-    expect(log.entries[3]?.triggerSource).toBe("peer_wake");
-    expect(log.entries[3]?.compactedBefore).toBe(true);
+    expect(log.entries[3]?.role).toBe("compaction");
+    expect(log.entries[3]?.provenance).toBe("summarized");
+    expect(log.entries[4]?.triggerSource).toBe("peer_wake");
+    expect(log.entries[4]?.origin).toBe("injected");
+    expect(log.entries[4]?.compactedBefore).toBe(true);
 
     // Filter by turn range & role
     const usersOnly = buildBranchTimelog(entries, { role: "user", turnStart: 2 });
     expect(usersOnly.entries).toHaveLength(1);
-    expect(usersOnly.entries[0]?.turnIndex).toBe(4);
+    expect(usersOnly.entries[0]?.turnIndex).toBe(5);
   });
 
   it("executes batch temporal math deterministically across ops", () => {

@@ -16,7 +16,7 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
 
 `pi-bearings` restores shared situational common ground in both directions:
 
-1. **Direction of Origin (`trigger_source`)**: Distinguishes `human_interactive` from `peer_wake`, `async_callback`, `rpc_or_cron`, and `headless_print` — accepting structured trigger claims over `pi.events` (`pi:bearings:trigger`, `protocol: 1`) so inter-agent orchestrators never need string-scraping hacks.
+1. **Direction of Origin (`trigger_source`)**: Distinguishes `human_interactive` from `peer_wake`, `async_callback`, `rpc_or_cron`, and `headless_print` — accepting structured trigger claims over `pi.events` (`pi:bearings:trigger`, `protocol: 1`) so inter-agent orchestrators never need string-scraping hacks (with optional `[wake ...]`, `[async ...]`, `[cron ...]` bracket prefixes documented as a lightweight fallback convention, customizable in `bearings.json`).
 2. **Range & Presence (`human_idle` + `pane`)**: Tracks true elapsed time since the **human** last spoke (never reset by automated wakes) alongside live terminal focus (`DECSET 1004`), filtered live keystrokes (rolling back injected automation bursts), and `tmux` client/session attachment (`#{session_attached}:#{client_attached}:#{window_active}`), conditioning Pi's `cache_warming_decision` hook on real presence.
 3. **Stream Causality (`Written at ...` + Mid-Stream Overlap)**:
    - *Model → Human*: Monochrome, zero-emoji footer badge (`Written at 14:32:08 (4m ago) ·`) via `ctx.ui.setStatus`, keeping Pi's built-in footer 100% intact.
@@ -96,7 +96,7 @@ Models can tune their own situational parameters (`mode`, `typingIndicator`, `ty
 
 ## Zero-Dependency Ecosystem Interoperability (`protocol: 1`)
 
-`pi-bearings` is the **Sensor** alongside [`pi-gear`](https://github.com/lumbroso-commons/pi-gear) (the inference cost/time **Actuator**) and [`pi-tribune`](https://github.com/lumbroso-commons/pi-tribune) (permission **Thresholds** & Intent Co-Pilot):
+`pi-bearings` works standalone for solo Pi users — zero sibling packages required — and also pairs seamlessly as the **Sensor** alongside [`pi-gear`](https://github.com/lumbroso-commons/pi-gear) (the inference cost/time **Actuator**) and [`pi-tribune`](https://github.com/lumbroso-commons/pi-tribune) (permission **Thresholds** & Intent Co-Pilot):
 
 - **Emits `pi:bearings:turn` (`protocol: 1`)**: Broadcasts `{ triggerSource, triggerSender, humanPresent, humanIdleMs, paneAttached, terminalFocused, lastKeystrokeAgeMs, editorDraftLength, cacheWarmth, cacheTtlSec, queuedBeforePrevEndMs, activeDeadline }` (and replies immediately to `pi:bearings:query`, plus re-emits on mid-run `message_end` steers) for `pi-gear`, `pi-tribune`, `pi-soundings`, and other extensions.
 - **Bearings Information Store (`pi:bearings:contribute` & `pi:bearings:providers:query`, `protocol: 1`)**: Allows any Pi extension to publish compact state stored at zero token cost for `/bearings doctor` and `bearings_telemetry`, with opt-in capsule rendering (`externalSignals`), alongside passive `pi:service-tier:state` folding.

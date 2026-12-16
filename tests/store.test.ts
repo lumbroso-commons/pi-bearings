@@ -103,4 +103,14 @@ describe("BearingsInfoStore (pi:bearings:contribute)", () => {
     expect(store.getCapsuleSegments(true, clock)).toEqual([]);
     expect(store.getAllEntries(clock)[0]?.details).toEqual({ resolvedCount: 2 });
   });
+
+  it("renders external contributions in deterministic id.key order independent of registration order", () => {
+    const store = new BearingsInfoStore({ now: () => 5_000_000 });
+    store.ingest({ protocol: 1, id: "zeta-ext", key: "z", summary: "last", timestamp: 5_000_000 });
+    store.ingest({ protocol: 1, id: "alpha-ext", key: "a", summary: "first", timestamp: 5_000_000 });
+    expect(store.getCapsuleSegments(true, 5_000_000)).toEqual([
+      "alpha-ext.a=first",
+      "zeta-ext.z=last",
+    ]);
+  });
 });

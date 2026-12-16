@@ -133,15 +133,17 @@ export class BearingsInfoStore {
 
   getAllEntries(nowMs: number = this.now()): BearingsStoredContribution[] {
     const out: BearingsStoredContribution[] = [];
-    for (const entry of this.entries.values()) {
-      out.push(this.toPublicEntry(entry, nowMs));
+    for (const key of [...this.entries.keys()].sort()) {
+      const entry = this.entries.get(key);
+      if (entry) out.push(this.toPublicEntry(entry, nowMs));
     }
     return out;
   }
 
   /**
    * Build capsule-ready namespaced segments (`${id}.${key}=${renderedSummary}`) according to
-   * `externalSignals` allowlist, `ttlMs`, and `cadence`.
+   * `externalSignals` allowlist, `ttlMs`, and `cadence`. Sorted deterministically by `${id}:${key}`
+   * so extension load order never changes capsule ordering.
    */
   getCapsuleSegments(
     externalSignals: boolean | string[],
@@ -151,7 +153,9 @@ export class BearingsInfoStore {
     if (externalSignals === false) return [];
     const segments: string[] = [];
 
-    for (const entry of this.entries.values()) {
+    for (const storeKey of [...this.entries.keys()].sort()) {
+      const entry = this.entries.get(storeKey);
+      if (!entry) continue;
       if (!isExternalSignalEnabled(entry.id, externalSignals)) continue;
       if (entry.cadence === "store_only") continue;
       const expired = this.isExpired(entry, nowMs);
@@ -179,7 +183,9 @@ export class BearingsInfoStore {
   getRegimeSignature(externalSignals: boolean | string[], nowMs: number = this.now()): string {
     if (externalSignals === false) return "off";
     const parts: string[] = [];
-    for (const entry of this.entries.values()) {
+    for (const storeKey of [...this.entries.keys()].sort()) {
+      const entry = this.entries.get(storeKey);
+      if (!entry) continue;
       if (!isExternalSignalEnabled(entry.id, externalSignals)) continue;
       if (entry.cadence === "store_only") continue;
       if (this.isExpired(entry, nowMs) || entry.kind === "clear" || !entry.renderedSummary) continue;

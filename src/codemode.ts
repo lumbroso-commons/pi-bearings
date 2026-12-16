@@ -61,6 +61,7 @@ export const TimelogParamsSchema = Type.Object({
       Type.Literal("assistant"),
       Type.Literal("toolResult"),
       Type.Literal("custom"),
+      Type.Literal("compaction"),
     ]),
   ),
   turnStart: Type.Optional(Type.Number({ minimum: 1 })),

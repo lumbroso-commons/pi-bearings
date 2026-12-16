@@ -176,6 +176,7 @@ export {
   type BuildTimelogOptions,
   type TimeCalcOp,
   type TimelogEntry,
+  type TimelogOrigin,
 } from "./timelog.ts";
 export {
   BEARINGS_CODEMODE_NAMESPACE,
