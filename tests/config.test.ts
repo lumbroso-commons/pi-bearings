@@ -44,6 +44,10 @@ describe("loadBearingsConfig & general user configuration", () => {
       JSON.stringify({
         footerStatus: false,
         cacheWarmingConditioning: false,
+        cacheWarmthCues: false,
+        typingIndicator: true,
+        typingBrakeMs: 99999,
+        lockModelOverrides: true,
         triggerPatterns: [{ pattern: "^\\[ci-runner\\]", kind: "rpc_or_cron" }],
       }),
     );
@@ -52,7 +56,12 @@ describe("loadBearingsConfig & general user configuration", () => {
     expect(cfg.mode).toBe("verbose");
     expect(cfg.footerStatus).toBe(false);
     expect(cfg.cacheWarmingConditioning).toBe(false);
+    expect(cfg.cacheWarmthCues).toBe(false);
+    expect(cfg.typingIndicator).toBe(true);
+    expect(cfg.typingBrakeMs).toBe(4_000);
+    expect(cfg.lockModelOverrides).toBe(true);
     expect(cfg.slowToolThresholdMs).toBe(5000);
+    expect(cfg.loadedPaths).toHaveLength(2);
     // Project patterns + valid global patterns compiled; invalid regex skipped
     expect(cfg.triggerPatterns).toHaveLength(2);
     expect(cfg.triggerPatterns[0]?.kind).toBe("rpc_or_cron");

@@ -4,7 +4,7 @@
 
 - **Date**: 2026-12-16
 - **Iteration**: 2
-- **Status**: Accepted
+- **Status**: Implemented
 - **Deciders**: Jérémie Lumbroso; Azimuth 4 (`azimuth@pi-bearings`, `openrouter/google/gemini-4-hydrogen`)
 
 **TL;DR**: Expand `pi-bearings` (`v0.2.0`) with maximal non-blocking telemetry (`editorDraft` typing indicator + `model.promptCache` warm/cold TTL cues), opt-in Human-Typing Brake (`typingBrakeMs: 0` by default), model-agency `set_bearings` parameter tuning (with `/bearings lock` human override), and `/bearings doctor` + non-`tmux` environment sensing.
@@ -137,10 +137,10 @@ We want `pi-bearings` Milestone 2 (`v0.2.0`) to deliver broadly useful situation
 
 ## Action Items
 
-- [ ] Implement `cacheWarmth` / `cacheTtlSec` and passive `$SSH_CONNECTION` / `$STY` / `$ZELLIJ` environment sensing (`src/types.ts`, `src/presence.ts`, `src/capsule.ts`, `src/index.ts`) — Owner: Azimuth 4
-- [ ] Implement `typingIndicator`, opt-in bounded `typingBrakeMs` (`tool_call`), `set_bearings` tool, and `/bearings lock | unlock` + `lockModelOverrides` (`src/config.ts`, `src/index.ts`) — Owner: Azimuth 4
-- [ ] Implement `/bearings doctor` multi-line diagnostic readout (`src/capsule.ts`, `src/index.ts`) — Owner: Azimuth 4
-- [ ] Add comprehensive Vitest unit/integration tests (`tests/`) and update `README.md` / `CHANGELOG.md` for `v0.2.0` — Owner: Azimuth 4
+- [x] Implement `cacheWarmth` / `cacheTtlSec` and passive `$SSH_CONNECTION` / `$STY` / `$ZELLIJ` environment sensing (`src/types.ts`, `src/presence.ts`, `src/capsule.ts`, `src/index.ts`) — Owner: Azimuth 4
+- [x] Implement `typingIndicator`, opt-in bounded `typingBrakeMs` (`tool_call`), `set_bearings` tool, and `/bearings lock | unlock` + `lockModelOverrides` (`src/config.ts`, `src/tool.ts`, `src/index.ts`) — Owner: Azimuth 4
+- [x] Implement `/bearings doctor` multi-line diagnostic readout (`src/capsule.ts`, `src/index.ts`) — Owner: Azimuth 4
+- [x] Add comprehensive Vitest unit/integration tests (`tests/`) and update `README.md` / `CHANGELOG.md` for `v0.2.0` — Owner: Azimuth 4
 
 ---
 

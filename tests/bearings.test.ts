@@ -405,4 +405,128 @@ describe("pi-bearings extension end-to-end", () => {
       expect((afterKey[afterKey.length - 1]?.data as any).lastKeystrokeAgeMs).toBe(0);
     });
   });
+
+  it("supports set_bearings model agency, /bearings lock human override, typingIndicator, and opt-in typingBrakeMs", async () => {
+    let clock = new Date(2026, 11, 16, 10, 0, 0).getTime();
+    let sleepCalls: number[] = [];
+    const h = createMockPiHarness({
+      now: () => clock,
+      env: { SSH_CONNECTION: "10.0.0.1 22", ZELLIJ: "0" },
+      model: { promptCache: { short: 300, long: 3600 } } as never,
+      sleep: async (ms) => {
+        sleepCalls.push(ms);
+        clock += ms;
+      },
+    });
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // Default: typingBrakeMs=0, typingIndicator=false -> tool_call never pauses and tool_result is untouched
+    h.setEditorText("wait let me steer");
+    h.sendTerminalInput("wait");
+    await h.fire("tool_call", { type: "tool_call", toolCallId: "t1", toolName: "bash", input: { command: "ls" } });
+    expect(sleepCalls).toHaveLength(0);
+    const [untouchedRes] = await h.fire<any>("tool_result", {
+      type: "tool_result",
+      toolCallId: "t1",
+      toolName: "bash",
+      input: {},
+      content: [{ type: "text", text: "ok" }],
+      isError: false,
+    });
+    expect(untouchedRes).toBeUndefined();
+
+    // Model enables typingIndicator + typingBrakeMs via set_bearings
+    const updateRes = await h.executeTool("set_bearings", {
+      mode: "verbose",
+      typingIndicator: true,
+      typingBrakeMs: 600,
+      reason: "live pairing with active human",
+    });
+    expect(updateRes.details.locked).toBe(false);
+    expect(updateRes.details.state.typingIndicator).toBe(true);
+    expect(updateRes.details.state.typingBrakeMs).toBe(600);
+
+    // Non-blocking typing indicator appends to tool_result and preserves structuredContent
+    clock += 100;
+    const [cueRes] = await h.fire<any>("tool_result", {
+      type: "tool_result",
+      toolCallId: "t2",
+      toolName: "bash",
+      input: {},
+      content: [{ type: "text", text: "done" }],
+      structuredContent: { ok: true },
+      isError: false,
+    });
+    expect(cueRes?.structuredContent).toEqual({ ok: true });
+    expect(cueRes?.content[1]?.text).toContain("[bearings-typing: User is currently typing in the editor");
+
+    // Mutating tool_call pauses until typing settles (keyAge >= 600ms), while read-only tools never pause
+    h.sendTerminalInput("more");
+    sleepCalls = [];
+    await h.fire("tool_call", { type: "tool_call", toolCallId: "t3", toolName: "read", input: { path: "a" } });
+    expect(sleepCalls).toHaveLength(0);
+
+    await h.fire("tool_call", { type: "tool_call", toolCallId: "t4", toolName: "edit", input: { path: "a" } });
+    expect(sleepCalls.length).toBeGreaterThan(0);
+    expect(sleepCalls.reduce((a, b) => a + b, 0)).toBe(600);
+
+    // Human locks overrides via /bearings lock -> set_bearings refuses cleanly
+    await h.runCommand("bearings", "lock");
+    const lockedRes = await h.executeTool("set_bearings", {
+      typingBrakeMs: 0,
+      reason: "attempt override while locked",
+    });
+    expect(lockedRes.details.locked).toBe(true);
+    expect(lockedRes.content[0].text).toContain("locked by the human");
+
+    // /bearings doctor reports multi-line diagnostics including lock & env
+    await h.runCommand("bearings", "doctor");
+    const doctorMsg = h.notifications[h.notifications.length - 1]?.message ?? "";
+    expect(doctorMsg).toContain("model_overrides=locked (human)");
+    expect(doctorMsg).toContain("mux=zellij · ssh=true");
+  });
+
+  it("emits cacheWarmth warm -> cold transitions using ctx.model.promptCache.short", async () => {
+    let clock = new Date(2026, 11, 16, 10, 0, 0).getTime();
+    const h = createMockPiHarness({
+      now: () => clock,
+      env: {},
+      model: { promptCache: { short: 300, long: 3600 } } as never,
+    });
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // Assistant finishes Turn 1 at t=0
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "assistant", content: [], timestamp: clock },
+    });
+
+    // Turn 2 at +2m -> warm (quiet mode suppresses identical/warm noise)
+    clock += 120_000;
+    await h.fire("input", { type: "input", text: "quick question", source: "interactive" });
+    await h.fire("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "quick question",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    const warmTurns = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+    expect((warmTurns[warmTurns.length - 1]?.data as any).cacheWarmth).toBe("warm");
+    expect((warmTurns[warmTurns.length - 1]?.data as any).cacheTtlSec).toBe(300);
+
+    // Turn 3 at +6m -> crosses 5m TTL cliff -> cold capsule emitted even in quiet mode!
+    clock += 6 * 60_000;
+    await h.fire("input", { type: "input", text: "after coffee", source: "interactive" });
+    const [coldCap] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "after coffee",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    expect(coldCap?.message?.content).toContain("cache=cold (>5m)");
+    const coldTurns = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+    expect((coldTurns[coldTurns.length - 1]?.data as any).cacheWarmth).toBe("cold");
+  });
 });

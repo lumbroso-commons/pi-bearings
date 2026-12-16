@@ -29,11 +29,17 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
 ## Commands
 
 ```text
-/bearings                            # Current situational reading
+/bearings                            # 1-line situational reading
+/bearings doctor                     # Multi-line diagnostic breakdown (config, presence, cache, lock)
 /bearings deadline <time> "<label>"  # Set or update a shared deadline landmark
 /bearings deadline clear             # Clear the active deadline
 /bearings quiet | verbose            # Control transition-only vs. every-turn capsules
+/bearings lock | unlock              # Lock/unlock model parameter tuning via set_bearings
 ```
+
+## Model-Agency Tool (`set_bearings`)
+
+Models can tune their own situational parameters (`mode`, `typingIndicator`, `typingBrakeMs`, `slowToolThresholdMs`, `cacheWarmthCues`) with a documented `reason` to match the current task and human presence — unless locked by the human via `/bearings lock` or `"lockModelOverrides": true` in `bearings.json`.
 
 ---
 
@@ -46,6 +52,10 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
   "mode": "quiet",
   "footerStatus": true,
   "cacheWarmingConditioning": true,
+  "cacheWarmthCues": true,
+  "typingIndicator": false,
+  "typingBrakeMs": 0,
+  "lockModelOverrides": false,
   "slowToolThresholdMs": 2000,
   "resumeGapThresholdMs": 900000,
   "awayStopUnfocusedMs": 300000,
@@ -59,6 +69,10 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
 - `mode`: `"quiet"` (emit capsules on regime transitions & 15m heartbeats) or `"verbose"` (every turn).
 - `footerStatus`: set `false` to hide the `Written at ...` footer status badge.
 - `cacheWarmingConditioning`: set `false` to leave Pi's default `cache_warming_decision` untouched.
+- `cacheWarmthCues`: set `false` to omit `cache=cold` boundary cues from capsules (event bus still emits `cacheWarmth`).
+- `typingIndicator`: set `true` to append a non-blocking `[bearings-typing: ...]` notice to tool results when the human is actively typing in the editor.
+- `typingBrakeMs`: settle window in ms (`0` = off by default, max `4000`) to hold mutating tools briefly while active editor typing settles.
+- `lockModelOverrides`: set `true` to prevent model calls to `set_bearings` from altering bearings settings.
 - `slowToolThresholdMs`: minimum wall-clock tool duration in ms to surface in `slow_tools=` (`0` disables).
 - `triggerPatterns`: custom regex matchers (`kind`: `"peer_wake" | "async_callback" | "rpc_or_cron" | "headless_print"`; optional capture group 1 populates `triggerSender`).
 
@@ -68,7 +82,7 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
 
 `pi-bearings` is the **Sensor** alongside [`pi-gear`](https://github.com/lumbroso-commons/pi-gear) (the inference cost/time **Actuator**) and [`pi-tribune`](https://github.com/lumbroso-commons/pi-tribune) (permission **Thresholds** & Intent Co-Pilot):
 
-- **Emits `pi:bearings:turn` (`protocol: 1`)**: Broadcasts `{ triggerSource, triggerSender, humanIdleMs, paneAttached, terminalFocused, lastKeystrokeAgeMs, queuedBeforePrevEndMs, activeDeadline }` (and replies immediately to `pi:bearings:query`) for `pi-gear` (autonomous night-shift `slow`/`flex` downshifts), `pi-tribune` (`<user_channel>` delegation coherence), and adaptive timed/async question queues.
+- **Emits `pi:bearings:turn` (`protocol: 1`)**: Broadcasts `{ triggerSource, triggerSender, humanIdleMs, paneAttached, terminalFocused, lastKeystrokeAgeMs, editorDraftLength, cacheWarmth, cacheTtlSec, queuedBeforePrevEndMs, activeDeadline }` (and replies immediately to `pi:bearings:query`) for `pi-gear` (autonomous night-shift `slow`/`flex` downshifts), `pi-tribune` (`<user_channel>` delegation coherence), and adaptive timed/async question queues.
 - **Subscribes to `pi:service-tier:state` (`protocol: 1`)**: Passively folds `pi-gear`'s `{ requestedTier, baselineTier, setter }` into one unified `[bearings: ...]` capsule when `pi-gear` is installed (`dependencies: {}`).
 - **Listens on `pi:bearings:trigger` & `pi:bearings:human-active` (`protocol: 1`)**: Allows inter-agent transports, webhooks, and interactive TUI modals (such as slash-command overlays that bypass `InputEvent`) to register structured turn triggers or human activity cleanly with zero string coupling.
 
@@ -77,6 +91,7 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
 ## Research & Architecture
 
 - [`docs/adr/0001-founding-scope-situational-bearings-cache-safe-tail-capsules-and-ecosystem-event-bus.md`](docs/adr/0001-founding-scope-situational-bearings-cache-safe-tail-capsules-and-ecosystem-event-bus.md)
+- [`docs/adr/0002-milestone-2-general-situational-capabilities-keystroke-brake-cache-horizon-and-rich-diagnostics.md`](docs/adr/0002-milestone-2-general-situational-capabilities-keystroke-brake-cache-horizon-and-rich-diagnostics.md)
 - [`docs/research/2026-12-15-situational-awareness-beyond-token-stream/agent-situational-awareness-survey.md`](docs/research/2026-12-15-situational-awareness-beyond-token-stream/agent-situational-awareness-survey.md) — 1999–2026 HCI/systems literature & 8-harness audit (Horvitz, RIFTS, Lost Time, KV-cache prefix invariants)
 - [`docs/research/2026-12-13-pi-situational-awareness-prior-art-and-vision.md`](docs/research/2026-12-13-pi-situational-awareness-prior-art-and-vision.md) — 5,680-package `pi.dev` prior-art & gap analysis
 

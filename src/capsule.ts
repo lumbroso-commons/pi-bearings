@@ -40,6 +40,7 @@ export function computeCapsuleRegimeKey(snapshot: BearingsSnapshot): CapsuleRegi
     paneAttached: snapshot.paneAttached,
     terminalFocused: snapshot.terminalFocused,
     humanIdleBucket: getHumanIdleBucket(snapshot.humanIdleMs),
+    cacheWarmth: snapshot.cacheWarmthCues ? snapshot.cacheWarmth : "unknown",
     rhythmBand: snapshot.rhythm.band,
     dateKey: snapshot.rhythm.dateKey,
     isWeekend: snapshot.rhythm.isWeekend,
@@ -58,6 +59,7 @@ export function regimesDiffer(a: CapsuleRegimeKey, b: CapsuleRegimeKey): boolean
     a.paneAttached !== b.paneAttached ||
     a.terminalFocused !== b.terminalFocused ||
     a.humanIdleBucket !== b.humanIdleBucket ||
+    a.cacheWarmth !== b.cacheWarmth ||
     a.rhythmBand !== b.rhythmBand ||
     a.dateKey !== b.dateKey ||
     a.isWeekend !== b.isWeekend ||
@@ -126,6 +128,13 @@ function formatPresenceParts(snapshot: BearingsSnapshot): string | null {
     parts.push(`keystroke=${formatDurationCompact(snapshot.lastKeystrokeAgeMs)}`);
   }
 
+  if (snapshot.environment.multiplexer && snapshot.environment.multiplexer !== "tmux") {
+    parts.push(snapshot.environment.multiplexer);
+  }
+  if (snapshot.environment.ssh) {
+    parts.push("ssh");
+  }
+
   return parts.length > 0 ? parts.join(",") : null;
 }
 
@@ -181,6 +190,10 @@ export function formatBearingsCapsule(
     segments.push(`presence=${presence}`);
   }
 
+  if (snapshot.cacheWarmthCues && snapshot.cacheWarmth === "cold" && snapshot.cacheTtlSec !== null) {
+    segments.push(`cache=cold (>${formatDurationCompact(snapshot.cacheTtlSec * 1000)})`);
+  }
+
   if (snapshot.activeDeadline) {
     segments.push(`deadline=${formatDeadlineSummary(snapshot.activeDeadline, snapshot.now)}`);
   }
@@ -216,6 +229,14 @@ export function formatBearingsStatusReport(version: string, snapshot: BearingsSn
   }
   if (snapshot.paneAttached !== null) {
     parts.push(`tmux=${snapshot.paneAttached ? "attached" : "detached"}`);
+  } else if (snapshot.environment.multiplexer) {
+    parts.push(`mux=${snapshot.environment.multiplexer}`);
+  }
+  if (snapshot.environment.ssh) {
+    parts.push("ssh");
+  }
+  if (snapshot.cacheWarmth !== "unknown") {
+    parts.push(`cache=${snapshot.cacheWarmth}`);
   }
   if (snapshot.activeDeadline) {
     parts.push(`deadline=${formatDeadlineSummary(snapshot.activeDeadline, snapshot.now)}`);
@@ -228,4 +249,45 @@ export function formatBearingsStatusReport(version: string, snapshot: BearingsSn
   }
 
   return parts.join(" · ");
+}
+
+export interface BearingsDoctorInfo {
+  version: string;
+  snapshot: BearingsSnapshot;
+  loadedConfigPaths: readonly string[];
+  lockModelOverrides: boolean;
+  typingIndicator: boolean;
+  typingBrakeMs: number;
+  slowToolThresholdMs: number;
+  footerStatus: boolean;
+  cacheWarmingConditioning: boolean;
+  lastModelReason?: string;
+}
+
+/**
+ * Multi-line monochrome diagnostic readout for `/bearings doctor` (Strike №150 compliant).
+ */
+export function formatBearingsDoctorReport(info: BearingsDoctorInfo): string {
+  const { snapshot } = info;
+  const lines: string[] = [
+    `[pi-bearings v${info.version}] doctor`,
+    `mode=${snapshot.mode} · model_overrides=${info.lockModelOverrides ? "locked (human)" : "unlocked"}${info.lastModelReason ? ` · last_model_reason="${info.lastModelReason}"` : ""}`,
+    `config=${info.loadedConfigPaths.length > 0 ? info.loadedConfigPaths.join(", ") : "(defaults only)"}`,
+    `knobs: footerStatus=${info.footerStatus} · cacheWarming=${info.cacheWarmingConditioning} · cacheWarmthCues=${snapshot.cacheWarmthCues} · typingIndicator=${info.typingIndicator} · typingBrakeMs=${info.typingBrakeMs} · slowToolThresholdMs=${info.slowToolThresholdMs}`,
+    `trigger=${snapshot.triggerSource}${snapshot.triggerSender ? ` (${snapshot.triggerSender})` : ""} · human_idle=${snapshot.humanIdleMs !== null ? formatDurationCompact(snapshot.humanIdleMs) : "none"} · keystroke=${snapshot.lastKeystrokeAgeMs !== null ? formatDurationCompact(snapshot.lastKeystrokeAgeMs) : "unobserved"} · editor_draft=${snapshot.editorDraftLength}ch`,
+    `presence: focus=${snapshot.terminalFocused === null ? "unobserved" : snapshot.terminalFocused ? "focused" : "unfocused"} · mux=${snapshot.environment.multiplexer ?? "none"}${snapshot.paneAttached !== null ? ` (${snapshot.paneAttached ? "attached" : "detached"})` : ""} · ssh=${snapshot.environment.ssh}`,
+    `cache: warmth=${snapshot.cacheWarmth}${snapshot.cacheTtlSec !== null ? ` (ttl=${snapshot.cacheTtlSec}s)` : ""} · local=${formatCalendarRhythm(snapshot.rhythm)}`,
+  ];
+
+  if (snapshot.activeDeadline) {
+    lines.push(`deadline: ${formatDeadlineSummary(snapshot.activeDeadline, snapshot.now)}`);
+  }
+  if (snapshot.slowTools.length > 0) {
+    lines.push(`slow_tools: ${formatSlowTools(snapshot.slowTools)}`);
+  }
+  if (snapshot.serviceTier) {
+    lines.push(`service_tier: ${formatServiceTierPart(snapshot.serviceTier)}`);
+  }
+
+  return lines.join("\n");
 }

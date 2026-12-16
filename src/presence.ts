@@ -6,9 +6,11 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   BEARINGS_PROTOCOL_VERSION,
+  type BearingsCacheWarmth,
   type BearingsNonHumanTriggerSource,
   type BearingsTriggerClaim,
   type BearingsTriggerSource,
+  type EnvironmentPresence,
   type TmuxAttachmentState,
   type TriggerFallbackPattern,
 } from "./types.ts";
@@ -102,6 +104,46 @@ export function parseTmuxDisplayOutput(raw: string, nowMs: number): TmuxAttachme
   }
 
   return null;
+}
+
+/**
+ * Passively detect SSH and terminal multiplexer environment variables (zero subprocesses).
+ */
+export function detectEnvironmentPresence(
+  env: Record<string, string | undefined> = process.env,
+): EnvironmentPresence {
+  const ssh = Boolean(env.SSH_CONNECTION || env.SSH_TTY);
+  const multiplexer: EnvironmentPresence["multiplexer"] = env.TMUX
+    ? "tmux"
+    : env.STY
+      ? "screen"
+      : env.ZELLIJ
+        ? "zellij"
+        : null;
+  return { ssh, multiplexer };
+}
+
+/**
+ * Evaluate prompt-cache warmth using Pi model catalog `promptCache.short` (seconds).
+ * Never guesses when `promptCache` is unset on the active model.
+ */
+export function evaluateCacheWarmth(params: {
+  modelPromptCacheShortSec?: number | undefined;
+  lastAssistantEndMs: number | null;
+  nowMs: number;
+}): { cacheWarmth: BearingsCacheWarmth; cacheTtlSec: number | null } {
+  const shortSec = params.modelPromptCacheShortSec;
+  if (typeof shortSec !== "number" || !Number.isFinite(shortSec) || shortSec <= 0) {
+    return { cacheWarmth: "unknown", cacheTtlSec: null };
+  }
+  if (params.lastAssistantEndMs === null) {
+    return { cacheWarmth: "unknown", cacheTtlSec: shortSec };
+  }
+  const elapsedSec = Math.max(0, (params.nowMs - params.lastAssistantEndMs) / 1000);
+  return {
+    cacheWarmth: elapsedSec <= shortSec ? "warm" : "cold",
+    cacheTtlSec: shortSec,
+  };
 }
 
 /**

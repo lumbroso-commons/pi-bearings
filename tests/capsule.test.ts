@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeCapsuleRegimeKey,
   formatBearingsCapsule,
+  formatBearingsDoctorReport,
   formatBearingsStatusReport,
   shouldEmitCapsule,
 } from "../src/capsule.ts";
@@ -19,6 +20,11 @@ function makeSnapshot(overrides: Partial<BearingsSnapshot> = {}): BearingsSnapsh
     windowActive: true,
     terminalFocused: true,
     lastKeystrokeAgeMs: 2_000,
+    editorDraftLength: 0,
+    environment: { ssh: false, multiplexer: "tmux" },
+    cacheWarmth: "unknown",
+    cacheTtlSec: null,
+    cacheWarmthCues: true,
     queuedBeforePrevEndMs: null,
     lastAssistantEndMs: null,
     lastAssistantMessageTs: null,
@@ -104,5 +110,38 @@ describe("Capsules & Regime Transitions", () => {
     // Strike №150: zero glossy emoji in UI chrome
     expect(/[\u{1F300}-\u{1FAFF}]/u.test(capsule)).toBe(false);
     expect(/[\u{1F300}-\u{1FAFF}]/u.test(status)).toBe(false);
+  });
+
+  it("formats cold cache horizon cues and monochrome /bearings doctor reports", () => {
+    const coldSnap = makeSnapshot({
+      cacheWarmth: "cold",
+      cacheTtlSec: 300,
+      cacheWarmthCues: true,
+      environment: { ssh: true, multiplexer: "screen" },
+      paneAttached: null,
+      editorDraftLength: 27,
+    });
+    const capsule = formatBearingsCapsule(coldSnap);
+    expect(capsule).toContain("cache=cold (>5m)");
+    expect(capsule).toContain("screen,ssh");
+
+    const doctor = formatBearingsDoctorReport({
+      version: "0.2.0",
+      snapshot: coldSnap,
+      loadedConfigPaths: ["/home/u/.pi/agent/bearings.json"],
+      lockModelOverrides: false,
+      typingIndicator: true,
+      typingBrakeMs: 1500,
+      slowToolThresholdMs: 2000,
+      footerStatus: true,
+      cacheWarmingConditioning: true,
+      lastModelReason: "pairing sprint",
+    });
+    expect(doctor).toContain("[pi-bearings v0.2.0] doctor");
+    expect(doctor).toContain("model_overrides=unlocked");
+    expect(doctor).toContain("mux=screen · ssh=true");
+    expect(doctor).toContain("editor_draft=27ch");
+    expect(doctor).toContain("cache: warmth=cold (ttl=300s)");
+    expect(/[\u{1F300}-\u{1FAFF}]/u.test(doctor)).toBe(false);
   });
 });

@@ -7,6 +7,8 @@ import type {
   TriggerFallbackPattern,
 } from "./types.ts";
 
+export const MAX_TYPING_BRAKE_MS = 4_000;
+
 export interface BearingsTriggerPatternConfig {
   pattern: string;
   flags?: string;
@@ -17,17 +19,26 @@ export interface BearingsConfig {
   mode: BearingsVerbosityMode;
   footerStatus: boolean;
   cacheWarmingConditioning: boolean;
+  cacheWarmthCues: boolean;
+  typingIndicator: boolean;
+  typingBrakeMs: number;
+  lockModelOverrides: boolean;
   slowToolThresholdMs: number;
   resumeGapThresholdMs: number;
   awayStopUnfocusedMs: number;
   awayStopIdleMs: number;
   triggerPatterns: TriggerFallbackPattern[];
+  loadedPaths: string[];
 }
 
 export interface PartialBearingsConfig {
   mode?: BearingsVerbosityMode;
   footerStatus?: boolean;
   cacheWarmingConditioning?: boolean;
+  cacheWarmthCues?: boolean;
+  typingIndicator?: boolean;
+  typingBrakeMs?: number;
+  lockModelOverrides?: boolean;
   slowToolThresholdMs?: number;
   resumeGapThresholdMs?: number;
   awayStopUnfocusedMs?: number;
@@ -39,11 +50,16 @@ export const DEFAULT_BEARINGS_CONFIG: BearingsConfig = {
   mode: "quiet",
   footerStatus: true,
   cacheWarmingConditioning: true,
+  cacheWarmthCues: true,
+  typingIndicator: false,
+  typingBrakeMs: 0,
+  lockModelOverrides: false,
   slowToolThresholdMs: 2_000,
   resumeGapThresholdMs: 15 * 60_000,
   awayStopUnfocusedMs: 5 * 60_000,
   awayStopIdleMs: 15 * 60_000,
   triggerPatterns: [],
+  loadedPaths: [],
 };
 
 const VALID_NON_HUMAN_KINDS = new Set<BearingsNonHumanTriggerSource>([
@@ -63,7 +79,10 @@ function compileTriggerPatterns(raw: unknown): TriggerFallbackPattern[] {
   for (const item of raw) {
     if (!isRecord(item)) continue;
     if (typeof item.pattern !== "string" || !item.pattern) continue;
-    if (typeof item.kind !== "string" || !VALID_NON_HUMAN_KINDS.has(item.kind as BearingsNonHumanTriggerSource)) {
+    if (
+      typeof item.kind !== "string" ||
+      !VALID_NON_HUMAN_KINDS.has(item.kind as BearingsNonHumanTriggerSource)
+    ) {
       continue;
     }
     const flags = typeof item.flags === "string" ? item.flags : "i";
@@ -90,6 +109,11 @@ function readJsonFile(filePath: string): Record<string, unknown> | null {
   }
 }
 
+export function clampTypingBrakeMs(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.min(MAX_TYPING_BRAKE_MS, Math.round(raw));
+}
+
 function applyLayer(target: BearingsConfig, layer: Record<string, unknown>): void {
   if (layer.mode === "quiet" || layer.mode === "verbose") {
     target.mode = layer.mode;
@@ -100,16 +124,44 @@ function applyLayer(target: BearingsConfig, layer: Record<string, unknown>): voi
   if (typeof layer.cacheWarmingConditioning === "boolean") {
     target.cacheWarmingConditioning = layer.cacheWarmingConditioning;
   }
-  if (typeof layer.slowToolThresholdMs === "number" && Number.isFinite(layer.slowToolThresholdMs) && layer.slowToolThresholdMs >= 0) {
+  if (typeof layer.cacheWarmthCues === "boolean") {
+    target.cacheWarmthCues = layer.cacheWarmthCues;
+  }
+  if (typeof layer.typingIndicator === "boolean") {
+    target.typingIndicator = layer.typingIndicator;
+  }
+  if (typeof layer.typingBrakeMs === "number" && Number.isFinite(layer.typingBrakeMs)) {
+    target.typingBrakeMs = clampTypingBrakeMs(layer.typingBrakeMs);
+  }
+  if (typeof layer.lockModelOverrides === "boolean") {
+    target.lockModelOverrides = layer.lockModelOverrides;
+  }
+  if (
+    typeof layer.slowToolThresholdMs === "number" &&
+    Number.isFinite(layer.slowToolThresholdMs) &&
+    layer.slowToolThresholdMs >= 0
+  ) {
     target.slowToolThresholdMs = layer.slowToolThresholdMs;
   }
-  if (typeof layer.resumeGapThresholdMs === "number" && Number.isFinite(layer.resumeGapThresholdMs) && layer.resumeGapThresholdMs >= 0) {
+  if (
+    typeof layer.resumeGapThresholdMs === "number" &&
+    Number.isFinite(layer.resumeGapThresholdMs) &&
+    layer.resumeGapThresholdMs >= 0
+  ) {
     target.resumeGapThresholdMs = layer.resumeGapThresholdMs;
   }
-  if (typeof layer.awayStopUnfocusedMs === "number" && Number.isFinite(layer.awayStopUnfocusedMs) && layer.awayStopUnfocusedMs >= 0) {
+  if (
+    typeof layer.awayStopUnfocusedMs === "number" &&
+    Number.isFinite(layer.awayStopUnfocusedMs) &&
+    layer.awayStopUnfocusedMs >= 0
+  ) {
     target.awayStopUnfocusedMs = layer.awayStopUnfocusedMs;
   }
-  if (typeof layer.awayStopIdleMs === "number" && Number.isFinite(layer.awayStopIdleMs) && layer.awayStopIdleMs >= 0) {
+  if (
+    typeof layer.awayStopIdleMs === "number" &&
+    Number.isFinite(layer.awayStopIdleMs) &&
+    layer.awayStopIdleMs >= 0
+  ) {
     target.awayStopIdleMs = layer.awayStopIdleMs;
   }
   const extraPatterns = compileTriggerPatterns(layer.triggerPatterns);
@@ -133,6 +185,7 @@ export function loadBearingsConfig(options: {
   const config: BearingsConfig = {
     ...DEFAULT_BEARINGS_CONFIG,
     triggerPatterns: [],
+    loadedPaths: [],
   };
 
   const agentDir =
@@ -140,15 +193,19 @@ export function loadBearingsConfig(options: {
     env.PI_CODING_AGENT_DIR ??
     path.join(os.homedir(), ".pi", "agent");
 
-  const globalLayer = readJsonFile(path.join(agentDir, "bearings.json"));
+  const globalPath = path.join(agentDir, "bearings.json");
+  const globalLayer = readJsonFile(globalPath);
   if (globalLayer) {
     applyLayer(config, globalLayer);
+    config.loadedPaths.push(globalPath);
   }
 
   if (options.cwd) {
-    const projectLayer = readJsonFile(path.join(options.cwd, ".pi", "bearings.json"));
+    const projectPath = path.join(options.cwd, ".pi", "bearings.json");
+    const projectLayer = readJsonFile(projectPath);
     if (projectLayer) {
       applyLayer(config, projectLayer);
+      config.loadedPaths.push(projectPath);
     }
   }
 

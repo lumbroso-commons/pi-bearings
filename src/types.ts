@@ -4,7 +4,7 @@
  */
 
 export const BEARINGS_PROTOCOL_VERSION = 1 as const;
-export const BEARINGS_VERSION = "0.1.1" as const;
+export const BEARINGS_VERSION = "0.2.0" as const;
 
 export type BearingsTriggerSource =
   | "human_interactive"
@@ -16,6 +16,10 @@ export type BearingsTriggerSource =
 export type BearingsNonHumanTriggerSource = Exclude<BearingsTriggerSource, "human_interactive">;
 
 export type BearingsVerbosityMode = "quiet" | "verbose";
+
+export type BearingsCacheWarmth = "warm" | "cold" | "unknown";
+
+export type MultiplexerKind = "tmux" | "screen" | "zellij";
 
 export interface BearingsDeadline {
   label: string;
@@ -57,6 +61,9 @@ export interface BearingsTurnEvent {
   paneAttached: boolean | null;
   terminalFocused: boolean | null;
   lastKeystrokeAgeMs: number | null;
+  editorDraftLength: number;
+  cacheWarmth: BearingsCacheWarmth;
+  cacheTtlSec: number | null;
   queuedBeforePrevEndMs: number | null;
   activeDeadline: BearingsDeadline | null;
   timestamp: number;
@@ -94,6 +101,11 @@ export interface TmuxAttachmentState {
   sampledAt: number;
 }
 
+export interface EnvironmentPresence {
+  ssh: boolean;
+  multiplexer: MultiplexerKind | null;
+}
+
 export interface SlowToolRecord {
   toolName: string;
   durationMs: number;
@@ -120,6 +132,12 @@ export interface BearingsPersistedState {
   mode?: BearingsVerbosityMode;
   deadline?: BearingsDeadline | null;
   lastHumanInteractiveAt?: number;
+  typingIndicator?: boolean;
+  typingBrakeMs?: number;
+  slowToolThresholdMs?: number;
+  cacheWarmthCues?: boolean;
+  lockModelOverrides?: boolean;
+  lastModelReason?: string;
 }
 
 export interface BearingsSnapshot {
@@ -132,6 +150,11 @@ export interface BearingsSnapshot {
   windowActive: boolean | null;
   terminalFocused: boolean | null;
   lastKeystrokeAgeMs: number | null;
+  editorDraftLength: number;
+  environment: EnvironmentPresence;
+  cacheWarmth: BearingsCacheWarmth;
+  cacheTtlSec: number | null;
+  cacheWarmthCues: boolean;
   queuedBeforePrevEndMs: number | null;
   lastAssistantEndMs: number | null;
   lastAssistantMessageTs: number | null;
@@ -148,6 +171,7 @@ export interface CapsuleRegimeKey {
   paneAttached: boolean | null;
   terminalFocused: boolean | null;
   humanIdleBucket: string;
+  cacheWarmth: BearingsCacheWarmth;
   rhythmBand: string;
   dateKey: string;
   isWeekend: boolean;

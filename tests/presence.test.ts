@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { PresenceTracker, parseTmuxDisplayOutput } from "../src/presence.ts";
+import {
+  PresenceTracker,
+  detectEnvironmentPresence,
+  evaluateCacheWarmth,
+  parseTmuxDisplayOutput,
+} from "../src/presence.ts";
 
 describe("PresenceTracker", () => {
   it("observes DECSET 1004 focus sequences and keystrokes without losing batched sequences", () => {
@@ -249,6 +254,56 @@ describe("PresenceTracker", () => {
 
       // Real keystroke in the editor MUST NOT be erased by an async custom turn
       expect(tracker.getLastKeystrokeAgeMs(clock)).toBe(0);
+    });
+  });
+
+  it("evaluates prompt-cache warm/cold horizon from model promptCache.short without guessing", () => {
+    expect(
+      evaluateCacheWarmth({
+        modelPromptCacheShortSec: undefined,
+        lastAssistantEndMs: 1_000,
+        nowMs: 10_000,
+      }),
+    ).toEqual({ cacheWarmth: "unknown", cacheTtlSec: null });
+
+    expect(
+      evaluateCacheWarmth({
+        modelPromptCacheShortSec: 300,
+        lastAssistantEndMs: null,
+        nowMs: 10_000,
+      }),
+    ).toEqual({ cacheWarmth: "unknown", cacheTtlSec: 300 });
+
+    expect(
+      evaluateCacheWarmth({
+        modelPromptCacheShortSec: 300,
+        lastAssistantEndMs: 10_000,
+        nowMs: 10_000 + 120_000,
+      }),
+    ).toEqual({ cacheWarmth: "warm", cacheTtlSec: 300 });
+
+    expect(
+      evaluateCacheWarmth({
+        modelPromptCacheShortSec: 300,
+        lastAssistantEndMs: 10_000,
+        nowMs: 10_000 + 305_000,
+      }),
+    ).toEqual({ cacheWarmth: "cold", cacheTtlSec: 300 });
+  });
+
+  it("passively detects SSH, GNU Screen, and Zellij environments", () => {
+    expect(detectEnvironmentPresence({})).toEqual({ ssh: false, multiplexer: null });
+    expect(detectEnvironmentPresence({ SSH_CONNECTION: "1.2.3.4 22", STY: "1234.pts" })).toEqual({
+      ssh: true,
+      multiplexer: "screen",
+    });
+    expect(detectEnvironmentPresence({ ZELLIJ: "0" })).toEqual({
+      ssh: false,
+      multiplexer: "zellij",
+    });
+    expect(detectEnvironmentPresence({ TMUX: "/tmp/tmux", STY: "ignored" })).toEqual({
+      ssh: false,
+      multiplexer: "tmux",
     });
   });
 });

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+### Added
+- **Model-agency `set_bearings` tool + human lock (`ADR-0002`, `src/tool.ts`)**: Allows the model to tune `mode`, `typingIndicator`, `typingBrakeMs`, `slowToolThresholdMs`, and `cacheWarmthCues` with a documented rationale to fit its task and context, while honoring `/bearings lock` / `/bearings unlock` and `"lockModelOverrides": true` in `bearings.json`.
+- **Non-blocking `typingIndicator` & opt-in `typingBrakeMs` (`ADR-0002`)**: Leaves mutating tool timing untouched by default (`typingBrakeMs: 0`, `typingIndicator: false`), supports opt-in non-blocking `[bearings-typing: ...]` tool-result notices (preserving `structuredContent` and historical KV-cache prefixes), and supports opt-in bounded (`<= 4000ms`), abort-safe pre-dispatch settling on mutating tools when active editor text is present.
+- **Prompt-cache warm/cold horizon (`cacheWarmth`, `cacheTtlSec`)**: Evaluates `lastAssistantEndMs` against Pi model metadata `ctx.model?.promptCache?.short` (never guessing when unset), emitting `cacheWarmth` on `pi:bearings:turn` and `cache=cold (>...)` transition cues in `[bearings: ...]` capsules.
+- **`/bearings doctor` & passive SSH/Screen/Zellij presence (`src/capsule.ts`, `src/presence.ts`)**: Adds a multi-line monochrome diagnostic readout (`/bearings doctor`) alongside passive `$SSH_CONNECTION` / `$STY` / `$ZELLIJ` environment sensing.
+
 ## [0.1.1] - 2026-12-16
 
 ### Added
@@ -26,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/lumbroso-commons/pi-bearings/releases/tag/v0.1.0

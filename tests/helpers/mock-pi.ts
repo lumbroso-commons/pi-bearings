@@ -3,6 +3,7 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
   SessionEntry,
+  ToolInfo,
 } from "@earendil-works/pi-coding-agent";
 import piBearingsExtension, { type PiBearingsOptions } from "../../src/index.ts";
 
@@ -16,6 +17,7 @@ export interface MockPiHarness {
   ctx: ExtensionCommandContext;
   handlers: Map<string, Array<(event: any, ctx: any) => Promise<any> | any>>;
   commands: Map<string, { description?: string; handler: (args: string, ctx: any) => Promise<void> }>;
+  tools: Map<string, any>;
   statuses: Array<{ key: string; text: string | undefined }>;
   notifications: Array<{ message: string; type?: string }>;
   appendedEntries: Array<{ customType: string; data: unknown }>;
@@ -25,6 +27,10 @@ export interface MockPiHarness {
   setBranchEntries: (next: SessionEntry[]) => void;
   setMode: (mode: ExtensionContext["mode"]) => void;
   setHasUI: (hasUI: boolean) => void;
+  setEditorText: (text: string) => void;
+  setModel: (model: ExtensionContext["model"]) => void;
+  setSignal: (signal: AbortSignal | undefined) => void;
+  setRegisteredTools: (next: ToolInfo[]) => void;
   setExecImpl: (
     fn: (cmd: string, args: string[], opts?: { timeout?: number }) => Promise<{
       stdout: string;
@@ -35,6 +41,7 @@ export interface MockPiHarness {
   emitBus: (channel: string, data: unknown) => void;
   fire: <T = unknown>(eventName: string, event: any) => Promise<T[]>;
   runCommand: (name: string, args: string) => Promise<void>;
+  executeTool: (name: string, params: any) => Promise<any>;
   sendTerminalInput: (data: string) => unknown[];
 }
 
@@ -45,11 +52,13 @@ export function createMockPiHarness(
     sessionId?: string;
     cwd?: string;
     initialEntries?: SessionEntry[];
+    model?: ExtensionContext["model"];
   } = {},
 ): MockPiHarness {
   const handlers = new Map<string, Array<(event: any, ctx: any) => Promise<any> | any>>();
   const busListeners = new Map<string, Array<(data: unknown) => void>>();
   const commands = new Map<string, { description?: string; handler: (args: string, ctx: any) => Promise<void> }>();
+  const tools = new Map<string, any>();
   const statuses: Array<{ key: string; text: string | undefined }> = [];
   const notifications: Array<{ message: string; type?: string }> = [];
   const appendedEntries: Array<{ customType: string; data: unknown }> = [];
@@ -59,6 +68,10 @@ export function createMockPiHarness(
   let entries: SessionEntry[] = options.initialEntries ? [...options.initialEntries] : [];
   let mode: ExtensionContext["mode"] = options.mode ?? "tui";
   let hasUI = options.hasUI ?? true;
+  let editorText = "";
+  let currentModel: ExtensionContext["model"] = options.model;
+  let currentSignal: AbortSignal | undefined = undefined;
+  let extraTools: ToolInfo[] = [];
   const sessionId = options.sessionId ?? "test-session-001";
   const cwd = options.cwd ?? "/tmp/pi-bearings-test";
   let entrySeq = 1;
@@ -81,9 +94,13 @@ export function createMockPiHarness(
       return hasUI;
     },
     cwd,
-    model: undefined,
+    get model() {
+      return currentModel;
+    },
     scopedModels: [],
-    signal: undefined,
+    get signal() {
+      return currentSignal;
+    },
     isIdle: () => true,
     isProjectTrusted: () => true,
     abort: () => {},
@@ -101,7 +118,7 @@ export function createMockPiHarness(
     reload: async () => {},
     modelRegistry: {} as never,
     sessionManager: {
-      getCwd: () => "/tmp/pi-bearings-test",
+      getCwd: () => cwd,
       getSessionDir: () => "/tmp",
       getSessionId: () => sessionId,
       getSessionFile: () => undefined,
@@ -127,6 +144,7 @@ export function createMockPiHarness(
       setStatus: (key: string, text: string | undefined) => {
         statuses.push({ key, text });
       },
+      getEditorText: () => editorText,
       onTerminalInput: (handler: (data: string) => unknown) => {
         terminalInputHandlers.push(handler);
         return () => {
@@ -150,6 +168,20 @@ export function createMockPiHarness(
     },
     registerCommand(name: string, opts: any) {
       commands.set(name, opts);
+    },
+    registerTool(tool: any) {
+      tools.set(tool.name, tool);
+    },
+    getAllTools() {
+      const registered = [...tools.values()].map((t) => ({
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+        exposure: t.exposure ?? "direct",
+        annotations: t.annotations,
+        sourceInfo: {} as never,
+      }));
+      return [...registered, ...extraTools] as ToolInfo[];
     },
     appendEntry(customType: string, data?: unknown) {
       appendedEntries.push({ customType, data });
@@ -191,6 +223,7 @@ export function createMockPiHarness(
     ctx,
     handlers,
     commands,
+    tools,
     statuses,
     notifications,
     appendedEntries,
@@ -205,6 +238,18 @@ export function createMockPiHarness(
     },
     setHasUI: (next) => {
       hasUI = next;
+    },
+    setEditorText: (next) => {
+      editorText = next;
+    },
+    setModel: (next) => {
+      currentModel = next;
+    },
+    setSignal: (next) => {
+      currentSignal = next;
+    },
+    setRegisteredTools: (next) => {
+      extraTools = next;
     },
     setExecImpl: (fn) => {
       execImpl = fn;
@@ -225,6 +270,11 @@ export function createMockPiHarness(
       const cmd = commands.get(name);
       if (!cmd) throw new Error(`Command ${name} not registered`);
       await cmd.handler(args, ctx);
+    },
+    executeTool: async (name: string, params: any) => {
+      const tool = tools.get(name);
+      if (!tool) throw new Error(`Tool ${name} not registered`);
+      return tool.execute("call-test", params, currentSignal, undefined, ctx);
     },
     sendTerminalInput: (data: string) => {
       return terminalInputHandlers.map((fn) => fn(data));
