@@ -653,12 +653,19 @@ describe("pi-bearings extension end-to-end", () => {
     expect(descLine!.length).toBeLessThanOrEqual(1024);
 
     // Verify the packed tarball itself carries skills/bearings-agency/SKILL.md (Shipwright rule 1).
-    // Regression note: npm v10 returns `[{ files }]` while npm v11 (used in release.yml) returns `{ files }`.
+    // Regression note: npm <=11 returns `[{ files }]`, while npm 12+ (`npm@latest` in release.yml)
+    // returns an object keyed by package name `{ "pi-bearings": { files } }`.
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+      name: string;
+    };
     const packOut = execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" });
-    const parsed = JSON.parse(packOut) as
-      | Array<{ files?: Array<{ path: string }> }>
-      | { files?: Array<{ path: string }> };
-    const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+    type PackEntry = { files?: Array<{ path: string }> };
+    const parsed = JSON.parse(packOut) as PackEntry[] | PackEntry | Record<string, PackEntry>;
+    const entry: PackEntry | undefined = Array.isArray(parsed)
+      ? parsed[0]
+      : "files" in parsed && Array.isArray(parsed.files)
+        ? (parsed as PackEntry)
+        : (parsed as Record<string, PackEntry>)[pkg.name];
     const filePaths = entry?.files?.map((f) => f.path) ?? [];
     expect(filePaths).toContain("skills/bearings-agency/SKILL.md");
   });
