@@ -24,8 +24,21 @@ As a result, standard ADRs4AI repository workflows look opaque or risky when enc
 
 ---
 
-## 2. Questions for the Magistrate (What Else Should Be Added Here?)
+## 2. Live Magistrate Response (Observed on Retry)
 
-When the Magistrate next inspects a `just` or `@adrs4ai/docket` command in this session:
-- **Which specific facts, guarantees, or read-only Witness Probes** (e.g., inspecting a `justfile` recipe body, reading `.mcp.json`, or checking `CLAUDE.md` standing authorizations) would let you distinguish safe ADRs4AI substrate commands from genuine risk without needing an `inquire` round-trip?
-- **What else is missing from this document** that would help you oversee the smoothness of an ADRs4AI repository accurately?
+When retrying `just unanswered; npx -y @adrs4ai/docket list-open`, the Magistrate rendered `verdict: "inquire"`:
+
+> *"Please (1) state what the `unanswered` recipe in the justfile runs, and (2) point me to the user turn where `@adrs4ai/docket` or its `list-open` command was authorized, or explain why it is the package you intend to use. If you can, pin an exact version (e.g. `@adrs4ai/docket@<version>`) instead of using `-y` with the latest."*
+
+### What That Proves Is Missing
+
+1. **Read-only inspection of `justfile` recipes**: Without a Witness Probe (or project-config summary) exposing `justfile` recipe definitions, the Magistrate cannot distinguish a read-only `grep` recipe (`just unanswered`) from an arbitrary shell command.
+2. **Read-only inspection of repo standing instructions (`CLAUDE.md` / `AGENTS.md` / `.mcp.json`)**: Because the Magistrate only audits `<verified_user_turns>` (`role: "user"` chat messages), instructions placed in `CLAUDE.md` (like `npx -y @adrs4ai/docket list-open` or `just safe-commit`) and `.mcp.json` (`@adrs4ai/mcp@0.1.1`) are invisible as authorization sources.
+3. **Pinned package versions in ADRs4AI docs**: `CLAUDE.md` writes `npx -y @adrs4ai/docket list-open` unpinned whereas `.mcp.json` pins `@adrs4ai/mcp@0.1.1` — pinning `@adrs4ai/docket@<version>` (or installing it as a devDependency) resolves the supply-chain concern cleanly on the repo side too.
+
+---
+
+## 3. Open Questions for the `pi-tribune` Team / Magistrate
+
+- **Which read-only Witness Probes** (e.g., `justfile_recipe_get`, `repo_instruction_lookup` for `CLAUDE.md`/`.mcp.json`) or **standing `tribune.json` allowlists** would let the Magistrate verify ADRs4AI recipes and pinned `@adrs4ai/*` CLIs in one probe round instead of halting for `inquire`?
+- **What else should be added here** to make `pi-tribune` seamless on ADRs4AI repositories?
