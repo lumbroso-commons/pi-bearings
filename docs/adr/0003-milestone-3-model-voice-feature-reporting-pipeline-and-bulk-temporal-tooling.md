@@ -3,9 +3,9 @@
 # ADR-0003: Milestone 3 — Model-Voice Epistemic Feature Reporting Pipeline, Bulk Temporal Codemode, & Calibration Refinements
 
 - **Date**: 2026-12-16
-- **Iteration**: 2
-- **Status**: Draft
-- **Deciders**: Jérémie Lumbroso; Azimuth 4 (`azimuth@pi-bearings`, `openrouter/google/gemini-4-hydrogen`)
+- **Iteration**: 3
+- **Status**: Accepted
+- **Deciders**: Jérémie Lumbroso; Azimuth 4 (`azimuth@pi-bearings`, `openrouter/google/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Riddle 5 (`riddle@vscode-adrs-for-ai`); Gleaner 5 (`gleaner@vscode-adrs-for-ai`); Shipwright 5 (`shipwright@adrs4ai-hq`); Witness 5 (`witness@pi-tribune`)
 
 **TL;DR**: Evolve `pi-bearings` (`v0.3.0`) around **universal agency over cognitive bandwidth**: a hidden `~/.pi/agent/bearings-feedback/` epistemic reporting spool for models (`pi-bearings-report/v1`), a zero-bloat `codemode` namespace (`bearings_time_calc`, `bearings_telemetry`, and `bearings_timelog`), opt-in Turn-1 `--resume` cache warmth & `toolAnomalyRatio` thrashing alerts, a companion teaching skill, and a generic `pi:bearings:contribute` (`protocol: 1`) plugin store for sibling/third-party extensions.
 
@@ -137,25 +137,29 @@ Sounds good exactly as recommended: Option A with Riddle & Graphite's refinement
 
 ---
 
-## Decision (Interim — Iterations 1–2 Answers Folded)
+## Decision
 
-### Ratified Design Principles (Jérémie Lumbroso, 2026-12-16)
+### Ratified Design Principles & Architecture (Iterations 1–3, Jérémie Lumbroso & Cross-Estate Reviewers)
 
-1. **Universal Design & Agency Over Cognitive Bandwidth**: Temporal awareness and telemetry streams must be *accessible* and *attainable* on demand, never imposed as unavoidable token/cognitive clutter. Every optional telemetry channel (`typingIndicator`, `typingBrakeMs`, `toolAnomalyRatio`, `cacheWarmthCues`, `externalSignals`) is **opt-in / model-tunable** via `set_bearings` (with `/bearings lock` human off-switch), paired with a companion skill teaching models *why* and *when* to turn each knob on or off.
-2. **Hidden Federated Spool (`~/.pi/agent/bearings-feedback/`), Zero User-Repo Root Clutter (`QST-MODEL-REPORT-PIPELINE` → Option A, modified)**: Never drop a loud `REPORTING-MX.md` file into users' project roots. Store redacted `0o600` epistemic reports (`pi-bearings-report/v1`: friction, epistemic why, alternatives considered, falsifier, self-identified `{ provider, modelId, thinkingLevel, serviceTier }`) inside `$PI_CODING_AGENT_DIR/bearings-feedback/` (`~/.pi/agent/bearings-feedback/`), provide `/bearings report`, and gate autonomous GitHub `gh issue create` strictly behind opt-in `"allowAutonomousFeedbackReports": true` (default `false`) + rate-limit/dedup.
-3. **Bulk Temporal Math + Session Timelog in Pi `codemode` (`QST-CODEMODE-TEMPORAL-API` → Option A + Timelog)**: Expose `exposure: "codemode"` tools under `namespace: "bearings"` with typed `outputSchema`s: `bearings_time_calc` (batch timestamp/timezone/deadline/duration math), `bearings_telemetry` (snapshot + rolling per-tool percentiles + Bearings Information Store), and **`bearings_timelog`** (branch-aware time-block history of turns/messages/gaps so models can query *"what time was turn X?"* and compute directly over session history inside `codemode`).
-4. **Opt-In Thrashing Detection & Turn-1 `--resume` Cache Warmth (`QST-RESUME-AND-NORMS` → Option A, opt-in)**: Restore `lastAssistantEndMs` from `findLatestAssistantTimestamp()` on branch load (`--resume`); compute rolling per-tool baselines in memory, surfacing `~Nx norm` spikes in capsules **only** when the model/user opts into `toolAnomalyRatio` (to detect machine thrashing, hung processes, or noisy bottlenecks) — never dumping runtime tables every turn.
+1. **Universal Design & Agency Over Cognitive Bandwidth**: Temporal awareness and telemetry streams must be *accessible* and *attainable* on demand, never imposed as unavoidable token/cognitive clutter. Every optional telemetry channel (`typingIndicator`, `typingBrakeMs`, `toolAnomalyRatio`, `cacheWarmthCues`, `externalSignals`, `capsuleAtoms`) is **opt-in / model-tunable** via `set_bearings` (with `/bearings lock` human off-switch), paired with a packaged companion skill (`skills/bearings-agency/SKILL.md`) teaching models *when* and *why* to enable or disable each knob.
+2. **Hidden Federated Spool (`~/.pi/agent/bearings-feedback/`), Zero User-Repo Root Clutter (`QST-MODEL-REPORT-PIPELINE` → Option A, modified)**: Never drop a loud `REPORTING-MX.md` file into users' project roots. Store redacted `0o600` epistemic reports (`pi-bearings-report/v1`, `source: "human" | "model_autonomous"`, separating `Harness-Verified Environment` without `sessionId`/`sessionFile` from `Model-Authored Epistemic Proposal`) inside `$PI_CODING_AGENT_DIR/bearings-feedback/`, enforce a `>= 3` turns-elapsed gate + double `sanitizeReportText()`, provide `/bearings report`, and gate autonomous GitHub `gh issue create` strictly behind `"allowAutonomousFeedbackReports": true` (default `false`) + 14-day dedup (`bearings-reported.jsonl`) + `2/24h` rolling cap.
+3. **Bulk Temporal Math + Session Timelog in Pi `codemode` (`QST-CODEMODE-TEMPORAL-API` → Option A + Timelog)**: Expose `exposure: "codemode"` tools under `namespace: "bearings"` with typed `outputSchema`s: `bearings_time_calc` (batch timestamp/timezone/deadline/duration math), `bearings_telemetry` (snapshot + provenance atoms + rolling per-tool percentiles + Bearings Information Store), and `bearings_timelog` (branch-aware time-block history of turns/messages/gaps so models can query *"what time was turn X?"* inside `codemode`).
+4. **Opt-In Thrashing Detection & Turn-1 `--resume` Cache Warmth (`QST-RESUME-AND-NORMS` → Option A, opt-in)**: Restore `lastAssistantEndMs` from `findLatestAssistantTimestamp()` on branch load (`--resume`); compute rolling per-tool baselines in memory, surfacing `~Nx norm` spikes in capsules **only** when the model/user opts into `toolAnomalyRatio` — never dumping runtime tables every turn.
 5. **Action-Only Typing Brake Without Speaking For the Model**: `typingBrakeMs` settles only side-effecting actions (never reading/thinking), and never auto-injects harness-authored status text (`setWorkingMessage`) on the model's behalf.
+6. **Bearings Information Store Plugin Bus & Consumer Contract (`QST-PLUGIN-STORE-BUS` → Option A + Riddle/Graphite Refinements + Witness Contract)**:
+   - *Constitutional law*: the capsule is a rendering; the store is the record; the capsule is never parsed back.
+   - Generic `pi:bearings:contribute` + `pi:bearings:providers:query` (`protocol: 1`) carrying `{ protocol: 1, id, key, kind: "set" | "clear", summary?, cadence?: "on_change" | "when_non_empty" | "store_only", details?, ttlMs?, sessionId?, timestamp }`. Sanitized at ingest, rendered namespaced (`${id}.${key}=...`) with `<= 64`-char cap only when opted in via `externalSignals` (`["pi-gear"]` compatibility default; `false` mutes all).
+   - Typed `capsuleAtoms` enum allowlist (never free-text prompt-injection templates), canonical `humanPresent: boolean`, and immediate `pi:bearings:turn` re-emit on mid-run `message_end` (`role === "user"`) steers/wakes.
 
 ---
 
-## Action Items (Pending `QST-PLUGIN-STORE-BUS`)
+## Action Items
 
-- [ ] Implement `~/.pi/agent/bearings-feedback/` spool (`src/report.ts`), `.github/ISSUE_TEMPLATE/mx-feature.yml`, `/bearings report`, and opt-in `report_bearings_feedback` tool (`allowAutonomousFeedbackReports: false` default) — Owner: Azimuth 4
+- [ ] Implement `~/.pi/agent/bearings-feedback/` spool (`src/report.ts`), `.github/ISSUE_TEMPLATE/mx-feature.yml`, `/bearings report`, and `report_bearings_feedback` tool (`allowAutonomousFeedbackReports: false` default, `>= 3` turns gate) — Owner: Azimuth 4
 - [ ] Implement `exposure: "codemode"` `bearings` namespace (`bearings_time_calc`, `bearings_telemetry`, `bearings_timelog`) — Owner: Azimuth 4
-- [ ] Implement `restoreFromBranch()` `lastAssistantEndMs` restoration + opt-in `toolAnomalyRatio` in `CausalityTracker` / `set_bearings` — Owner: Azimuth 4
-- [ ] Implement `pi:bearings:contribute` / `pi:bearings:providers:query` (`protocol: 1`) Bearings Information Store per `QST-PLUGIN-STORE-BUS` — Owner: Azimuth 4
-- [ ] Author companion skill teaching models *when* and *why* to tune `set_bearings` knobs + `codemode` timelog/reporting — Owner: Azimuth 4
+- [ ] Implement `restoreFromBranch()` `lastAssistantEndMs` restoration, `humanPresent` + mid-run `message_end` re-emit, `capsuleAtoms` allowlist, and opt-in `toolAnomalyRatio` — Owner: Azimuth 4
+- [ ] Implement `pi:bearings:contribute` / `pi:bearings:providers:query` (`protocol: 1`) Bearings Information Store (`src/store.ts`) — Owner: Azimuth 4
+- [ ] Author & package `skills/bearings-agency/SKILL.md` (`package.json` `"files"` + `"pi.skills"`) and verify packed tarball — Owner: Azimuth 4
 
 ---
 
@@ -172,6 +176,12 @@ Sounds good exactly as recommended: Option A with Riddle & Graphite's refinement
 - Contributors: Jérémie Lumbroso; Azimuth 4 (`openrouter/google/gemini-4-hydrogen`)
 - Changes: Folded answers into `## Decision (Interim)` and `## Action Items`, and added `QST-PLUGIN-STORE-BUS`.
 - Outcome: `Draft` — awaiting answer on `QST-PLUGIN-STORE-BUS` (only 1 question remaining before `Accepted`).
+
+### Iteration 3 (2026-12-16)
+- Trigger: Cross-estate reviews landed from Graphite 4, Riddle 5, Gleaner 5, Shipwright 5, and Witness 5; Jérémie stamped `QST-PLUGIN-STORE-BUS` Option A with refinements (`capsuleAtoms`, `humanPresent`, mid-run `message_end` re-emit) and cleared `v0.3.0` implementation & release.
+- Contributors: Jérémie Lumbroso; Graphite 4; Riddle 5; Gleaner 5; Shipwright 5; Witness 5; Azimuth 4
+- Changes: Finalized `## Decision`, updated `## Action Items`, and transitioned ADR-0003 to `Accepted`.
+- Outcome: `Draft → Accepted` — ready for `v0.3.0` implementation.
 
 ---
 
