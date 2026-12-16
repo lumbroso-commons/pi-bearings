@@ -1,6 +1,6 @@
 {
   "name": "pi-bearings",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Situational bearings for Pi: who triggered the turn, whether a human is present, true idle time, shared deadlines, stream causality.",
   "type": "module",
   "license": "MIT",

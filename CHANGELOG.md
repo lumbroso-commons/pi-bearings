@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-16
+
+### Fixed
+- **npm v11 `npm pack --dry-run --json` compatibility in tarball parity test (`tests/bearings.test.ts`)**: Handles both npm v10 array output (`[{ files }]`) and npm v11 object output (`{ files }`) so CI OIDC release runs (`npm@latest`) verify `skills/bearings-agency/SKILL.md` packaging cleanly.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added
@@ -43,7 +48,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.0...v0.1.1
