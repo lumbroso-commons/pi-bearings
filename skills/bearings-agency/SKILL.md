@@ -3,7 +3,7 @@ name: bearings-agency
 description: Use when a wake, cron, or async callback arrives and you cannot tell whether the human is watching; before compacting or reorganizing a large context (cache warmth); when a tool call runs several times slower than your session norm; when acting while the human may be mid-keystroke; or when filing an MX feature report. Teaches which bearings knob fits each state, what it changes, and when to turn it back off — everything optional stays off by default.
 ---
 
-<!-- bearings-agency 0.3.4 — on divergence, set_bearings tool schema and /bearings doctor win and this file has rotted -->
+<!-- bearings-agency 0.3.5 — on divergence, set_bearings tool schema and /bearings doctor win and this file has rotted -->
 
 # Bearings Agency: Tuning Situational Bandwidth
 

@@ -4,7 +4,7 @@
  */
 
 export const BEARINGS_PROTOCOL_VERSION = 1 as const;
-export const BEARINGS_VERSION = "0.3.4" as const;
+export const BEARINGS_VERSION = "0.3.5" as const;
 export const BEARINGS_REPORT_SCHEMA = "pi-bearings-report/v1" as const;
 export const BEARINGS_REPORT_TEMPLATE_VERSION = "1" as const;
 
@@ -151,6 +151,9 @@ export interface BearingsTurnEvent {
   terminalFocused: boolean | null;
   lastKeystrokeAgeMs: number | null;
   editorDraftLength: number;
+  draftStartedBeforePrevEndMs: number | null;
+  interveningNonHumanTurns: number;
+  interveningNonHumanAgeMs: number | null;
   cacheWarmth: BearingsCacheWarmth;
   cacheTtlSec: number | null;
   queuedBeforePrevEndMs: number | null;
@@ -244,6 +247,9 @@ export interface BearingsPersistedState {
   mode?: BearingsVerbosityMode;
   deadline?: BearingsDeadline | null;
   lastHumanInteractiveAt?: number;
+  nonHumanTurnsSinceLastHuman?: number;
+  lastNonHumanAt?: number | null;
+  lastNonHumanEndMs?: number | null;
   typingIndicator?: boolean;
   typingBrakeMs?: number;
   slowToolThresholdMs?: number;
@@ -267,6 +273,9 @@ export interface BearingsSnapshot {
   terminalFocused: boolean | null;
   lastKeystrokeAgeMs: number | null;
   editorDraftLength: number;
+  draftStartedBeforePrevEndMs: number | null;
+  interveningNonHumanTurns: number;
+  interveningNonHumanAgeMs: number | null;
   environment: EnvironmentPresence;
   cacheWarmth: BearingsCacheWarmth;
   cacheTtlSec: number | null;

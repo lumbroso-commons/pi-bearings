@@ -438,6 +438,16 @@ export default function piBearingsExtension(
     if (ctx.hasUI && typeof ctx.ui.onTerminalInput === "function") {
       unsubTerminalInput = ctx.ui.onTerminalInput((data) => {
         presence.observeTerminalInput(data);
+        const stripped = data.replace(/\x1b\[[IO]/g, "");
+        if (stripped.length > 0) {
+          const immediateLen = readEditorDraftLength(ctx);
+          presence.syncDraftState(immediateLen, now());
+          queueMicrotask(() => {
+            if (activeCtx === ctx) {
+              presence.syncDraftState(readEditorDraftLength(ctx), now());
+            }
+          });
+        }
         return undefined;
       });
     }
@@ -509,11 +519,17 @@ export default function piBearingsExtension(
 
     const entries = ctx.sessionManager.getBranch();
     let assistantTurns = 0;
+    let skipNextBranchUserTurn = false;
 
     for (const entry of entries) {
       if (entry.type === "custom") {
         if (entry.customType === STATE_ENTRY_TYPE && isRecord(entry.data)) {
           const data = entry.data as BearingsPersistedState;
+          if (typeof data.nonHumanTurnsSinceLastHuman === "number" && data.nonHumanTurnsSinceLastHuman > 0) {
+            skipNextBranchUserTurn = true;
+          } else if (data.nonHumanTurnsSinceLastHuman === 0) {
+            skipNextBranchUserTurn = false;
+          }
           if (data.mode === "quiet" || data.mode === "verbose") {
             mode = data.mode;
           }
@@ -570,7 +586,20 @@ export default function piBearingsExtension(
             };
           }
           if (typeof data.lastHumanInteractiveAt === "number") {
-            presence.restoreLastHumanInteractiveAt(data.lastHumanInteractiveAt);
+            presence.restoreLastHumanInteractiveAt(data.lastHumanInteractiveAt, true);
+          }
+          if (
+            data.nonHumanTurnsSinceLastHuman !== undefined ||
+            data.lastNonHumanAt !== undefined ||
+            data.lastNonHumanEndMs !== undefined
+          ) {
+            presence.restoreInterveningNonHumanState({
+              ...(data.nonHumanTurnsSinceLastHuman !== undefined
+                ? { count: data.nonHumanTurnsSinceLastHuman }
+                : {}),
+              ...(data.lastNonHumanAt !== undefined ? { lastNonHumanAt: data.lastNonHumanAt } : {}),
+              ...(data.lastNonHumanEndMs !== undefined ? { lastNonHumanEndMs: data.lastNonHumanEndMs } : {}),
+            });
           }
         } else if (entry.customType === OVERLAP_ENTRY_TYPE && isRecord(entry.data)) {
           const rec = entry.data as Partial<MidStreamOverlapRecord>;
@@ -590,7 +619,9 @@ export default function piBearingsExtension(
         if (entry.message.role === "user") {
           const ts = getMessageTimestampMs(entry);
           const text = extractUserText((entry.message as { content?: unknown }).content);
-          if (ts !== null && !matchTriggerFallback(text, activePatterns)) {
+          if (skipNextBranchUserTurn) {
+            skipNextBranchUserTurn = false;
+          } else if (ts !== null && !matchTriggerFallback(text, activePatterns)) {
             presence.restoreLastHumanInteractiveAt(ts);
           }
         } else if (entry.message.role === "assistant") {
@@ -653,6 +684,9 @@ export default function piBearingsExtension(
     humanIdleMs: number | null;
     resumeGapMs: number | null;
     queuedBeforePrevEndMs: number | null;
+    draftStartedBeforePrevEndMs?: number | null;
+    interveningNonHumanTurns?: number;
+    interveningNonHumanAgeMs?: number | null;
     slowTools: ReturnType<CausalityTracker["peekPendingSlowTools"]>;
   }): BearingsSnapshot {
     const tmux = presence.getCachedTmuxAttachment();
@@ -684,6 +718,13 @@ export default function piBearingsExtension(
       terminalFocused: presence.getTerminalFocused(),
       lastKeystrokeAgeMs: presence.getLastKeystrokeAgeMs(params.nowMs),
       editorDraftLength,
+      draftStartedBeforePrevEndMs: params.draftStartedBeforePrevEndMs ?? null,
+      interveningNonHumanTurns:
+        params.interveningNonHumanTurns ?? presence.getNonHumanTurnsSinceLastHuman(),
+      interveningNonHumanAgeMs:
+        params.interveningNonHumanAgeMs !== undefined
+          ? params.interveningNonHumanAgeMs
+          : presence.getInterveningNonHumanAgeMs(params.nowMs),
       environment,
       cacheWarmth,
       cacheTtlSec,
@@ -717,6 +758,9 @@ export default function piBearingsExtension(
       terminalFocused: snapshot.terminalFocused,
       lastKeystrokeAgeMs: snapshot.lastKeystrokeAgeMs,
       editorDraftLength: snapshot.editorDraftLength,
+      draftStartedBeforePrevEndMs: snapshot.draftStartedBeforePrevEndMs,
+      interveningNonHumanTurns: snapshot.interveningNonHumanTurns,
+      interveningNonHumanAgeMs: snapshot.interveningNonHumanAgeMs,
       cacheWarmth: snapshot.cacheWarmth,
       cacheTtlSec: snapshot.cacheTtlSec,
       queuedBeforePrevEndMs: snapshot.queuedBeforePrevEndMs,
@@ -954,6 +998,14 @@ export default function piBearingsExtension(
     if (msg?.role === "assistant") {
       const msgTs = typeof msg.timestamp === "number" && Number.isFinite(msg.timestamp) ? msg.timestamp : nowMs;
       causality.recordAssistantMessageEnd(msgTs, nowMs);
+      if (lastTriggerSource !== "human_interactive") {
+        presence.recordNonHumanCompleted(nowMs);
+        persistState({
+          nonHumanTurnsSinceLastHuman: presence.getNonHumanTurnsSinceLastHuman(),
+          lastNonHumanAt: presence.getLastNonHumanAtMs(),
+          lastNonHumanEndMs: nowMs,
+        });
+      }
       renderFooterStatus(ctx);
       if (ctx.hasUI && config.footerStatus) ensureFooterTimer();
     } else if (msg?.role === "user") {
@@ -986,7 +1038,14 @@ export default function piBearingsExtension(
       // Mid-run queued user message (steer / followUp / mid-run peer wake): resolve origin & re-emit
       // pi:bearings:turn immediately so observers (like pi-tribune) see it BEFORE the next tool_call!
       const promptText = extractUserText(msg.content);
-      const { resolution, humanIdleMs, resumeGapMs } = presence.resolveTurnOrigin({
+      const {
+        resolution,
+        humanIdleMs,
+        resumeGapMs,
+        interveningNonHumanTurns,
+        interveningNonHumanAgeMs,
+        draftStartedAtMs,
+      } = presence.resolveTurnOrigin({
         messageType: "user",
         promptText,
         mode: ctx.mode,
@@ -995,8 +1054,24 @@ export default function piBearingsExtension(
       lastTriggerSource = resolution.triggerSource;
       lastTriggerSender = resolution.triggerSender;
       if (resolution.triggerSource === "human_interactive") {
-        persistState({ lastHumanInteractiveAt: nowMs });
+        persistState({
+          lastHumanInteractiveAt: nowMs,
+          nonHumanTurnsSinceLastHuman: 0,
+          lastNonHumanAt: null,
+          lastNonHumanEndMs: null,
+        });
+      } else {
+        persistState({
+          nonHumanTurnsSinceLastHuman: presence.getNonHumanTurnsSinceLastHuman(),
+          lastNonHumanAt: presence.getLastNonHumanAtMs(),
+          lastNonHumanEndMs: presence.getLastNonHumanEndMs(),
+        });
       }
+      const prevEnd = causality.getLastAssistantEndMs();
+      const draftStartedBeforePrevEndMs =
+        draftStartedAtMs !== null && prevEnd !== null && draftStartedAtMs < prevEnd
+          ? prevEnd - draftStartedAtMs
+          : null;
       const snapshot = buildSnapshot({
         nowMs,
         ctx,
@@ -1005,6 +1080,9 @@ export default function piBearingsExtension(
         humanIdleMs,
         resumeGapMs,
         queuedBeforePrevEndMs: overlap?.overlapMs ?? null,
+        draftStartedBeforePrevEndMs,
+        interveningNonHumanTurns,
+        interveningNonHumanAgeMs,
         slowTools: [],
       });
       const turnEvent = buildTurnEvent(snapshot, ctx.sessionManager.getSessionId());
@@ -1088,7 +1166,14 @@ export default function piBearingsExtension(
         ? event.prompt
         : extractUserText(event.message.content);
 
-    const { resolution, humanIdleMs, resumeGapMs } = presence.resolveTurnOrigin({
+    const {
+      resolution,
+      humanIdleMs,
+      resumeGapMs,
+      interveningNonHumanTurns,
+      interveningNonHumanAgeMs,
+      draftStartedAtMs,
+    } = presence.resolveTurnOrigin({
       messageType: event.messageType,
       promptText,
       mode: ctx.mode,
@@ -1099,10 +1184,26 @@ export default function piBearingsExtension(
     lastTriggerSender = resolution.triggerSender;
 
     if (resolution.triggerSource === "human_interactive") {
-      persistState({ lastHumanInteractiveAt: nowMs });
+      persistState({
+        lastHumanInteractiveAt: nowMs,
+        nonHumanTurnsSinceLastHuman: 0,
+        lastNonHumanAt: null,
+        lastNonHumanEndMs: null,
+      });
+    } else {
+      persistState({
+        nonHumanTurnsSinceLastHuman: presence.getNonHumanTurnsSinceLastHuman(),
+        lastNonHumanAt: presence.getLastNonHumanAtMs(),
+        lastNonHumanEndMs: presence.getLastNonHumanEndMs(),
+      });
     }
 
+    const prevEndBeforeTurn = causality.getLastAssistantEndMs();
     const queuedBeforePrevEndMs = causality.resolveBeforeAgentStartOverlap(nowMs);
+    const draftStartedBeforePrevEndMs =
+      draftStartedAtMs !== null && prevEndBeforeTurn !== null && draftStartedAtMs < prevEndBeforeTurn
+        ? prevEndBeforeTurn - draftStartedAtMs
+        : null;
     const pendingSlowTools = causality.peekPendingSlowTools();
 
     const snapshot = buildSnapshot({
@@ -1113,6 +1214,9 @@ export default function piBearingsExtension(
       humanIdleMs,
       resumeGapMs,
       queuedBeforePrevEndMs,
+      draftStartedBeforePrevEndMs,
+      interveningNonHumanTurns,
+      interveningNonHumanAgeMs,
       slowTools: pendingSlowTools,
     });
 

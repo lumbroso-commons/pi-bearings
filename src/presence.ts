@@ -174,7 +174,12 @@ export class PresenceTracker {
   private terminalFocused: boolean | null = null;
   private lastKeystrokeAt: number | null = null;
   private preKeystrokeRevertAt: number | null | undefined = undefined;
+  private draftStartedAtMs: number | null = null;
+  private preDraftStartedRevertAt: number | null | undefined = undefined;
   private lastHumanInteractiveAt: number | null = null;
+  private nonHumanTurnsSinceLastHuman = 0;
+  private lastNonHumanAtMs: number | null = null;
+  private lastNonHumanEndMs: number | null = null;
   private cachedTmux: TmuxAttachmentState | null = null;
   private tmuxInFlight: Promise<TmuxAttachmentState | null> | null = null;
   private pendingClaim: StoredTriggerClaim | null = null;
@@ -206,14 +211,98 @@ export class PresenceTracker {
 
   resetSession(): void {
     this.lastHumanInteractiveAt = null;
+    this.nonHumanTurnsSinceLastHuman = 0;
+    this.lastNonHumanAtMs = null;
+    this.lastNonHumanEndMs = null;
+    this.draftStartedAtMs = null;
+    this.preDraftStartedRevertAt = undefined;
+    this.preKeystrokeRevertAt = undefined;
     this.pendingClaim = null;
     this.pendingInput = null;
   }
 
-  restoreLastHumanInteractiveAt(ts: number | null | undefined): void {
+  restoreLastHumanInteractiveAt(ts: number | null | undefined, authoritative = false): void {
     if (typeof ts === "number" && Number.isFinite(ts)) {
-      this.recordHumanActivity(ts);
+      if (authoritative) {
+        this.lastHumanInteractiveAt = ts;
+      } else {
+        this.recordHumanActivity(ts);
+      }
     }
+  }
+
+  restoreInterveningNonHumanState(state: {
+    count?: number;
+    lastNonHumanAt?: number | null;
+    lastNonHumanEndMs?: number | null;
+  }): void {
+    if (typeof state.count === "number" && Number.isFinite(state.count) && state.count >= 0) {
+      this.nonHumanTurnsSinceLastHuman = Math.floor(state.count);
+    }
+    if (state.lastNonHumanAt !== undefined) {
+      this.lastNonHumanAtMs =
+        typeof state.lastNonHumanAt === "number" && Number.isFinite(state.lastNonHumanAt)
+          ? state.lastNonHumanAt
+          : null;
+    }
+    if (state.lastNonHumanEndMs !== undefined) {
+      this.lastNonHumanEndMs =
+        typeof state.lastNonHumanEndMs === "number" && Number.isFinite(state.lastNonHumanEndMs)
+          ? state.lastNonHumanEndMs
+          : null;
+    }
+  }
+
+  getNonHumanTurnsSinceLastHuman(): number {
+    return this.nonHumanTurnsSinceLastHuman;
+  }
+
+  getLastNonHumanAtMs(): number | null {
+    return this.lastNonHumanAtMs;
+  }
+
+  getLastNonHumanEndMs(): number | null {
+    return this.lastNonHumanEndMs;
+  }
+
+  getInterveningNonHumanAgeMs(nowMs: number = this.now()): number | null {
+    if (this.nonHumanTurnsSinceLastHuman <= 0) return null;
+    const ref = this.lastNonHumanEndMs ?? this.lastNonHumanAtMs;
+    if (ref === null) return null;
+    return Math.max(0, nowMs - ref);
+  }
+
+  recordNonHumanCompleted(endedAtMs: number = this.now()): void {
+    this.lastNonHumanEndMs = endedAtMs;
+  }
+
+  /**
+   * Sync draft inception timestamp against live editor draft length.
+   * Records when draft transitions 0 -> >0 and clears when abandoned/emptied (>0 -> 0).
+   */
+  syncDraftState(editorDraftLength: number, atMs: number = this.now()): void {
+    if (editorDraftLength > 0) {
+      if (this.draftStartedAtMs === null) {
+        if (this.preDraftStartedRevertAt === undefined) {
+          this.preDraftStartedRevertAt = null;
+        }
+        this.draftStartedAtMs = atMs;
+      }
+    } else {
+      this.draftStartedAtMs = null;
+      this.preDraftStartedRevertAt = undefined;
+    }
+  }
+
+  getDraftStartedAtMs(): number | null {
+    return this.draftStartedAtMs;
+  }
+
+  consumeDraftStartedAtMs(): number | null {
+    const val = this.draftStartedAtMs;
+    this.draftStartedAtMs = null;
+    this.preDraftStartedRevertAt = undefined;
+    return val;
   }
 
   recordHumanActivity(ts: number = this.now()): void {
@@ -255,6 +344,9 @@ export class PresenceTracker {
     if (stripped.length > 0) {
       if (this.preKeystrokeRevertAt === undefined) {
         this.preKeystrokeRevertAt = this.lastKeystrokeAt;
+      }
+      if (this.preDraftStartedRevertAt === undefined) {
+        this.preDraftStartedRevertAt = this.draftStartedAtMs;
       }
       this.lastKeystrokeAt = nowMs;
     }
@@ -320,21 +412,28 @@ export class PresenceTracker {
     const isFallbackNonHuman = matchTriggerFallback(hint.text, this.fallbackPatterns) !== null;
 
     if (hint.source === "interactive" && !hasUnexpiredClaim && !isFallbackNonHuman) {
-      // Confirmed interactive human input -> commit any pending keystroke burst
+      // Confirmed interactive human input -> commit any pending keystroke burst & draft checkpoint
       this.preKeystrokeRevertAt = undefined;
+      this.preDraftStartedRevertAt = undefined;
       if (hint.streamingBehavior !== undefined) {
         this.lastHumanInteractiveAt = entry.timestamp;
       }
-    } else if (hint.source !== "interactive" && this.preKeystrokeRevertAt !== undefined) {
-      // Non-interactive input -> do not attribute prior terminal burst as human keystrokes
-      this.lastKeystrokeAt = this.preKeystrokeRevertAt;
-      this.preKeystrokeRevertAt = undefined;
+    } else if (hint.source !== "interactive") {
+      if (this.preKeystrokeRevertAt !== undefined) {
+        // Non-interactive input -> do not attribute prior terminal burst as human keystrokes
+        this.lastKeystrokeAt = this.preKeystrokeRevertAt;
+        this.preKeystrokeRevertAt = undefined;
+      }
+      if (this.preDraftStartedRevertAt !== undefined) {
+        this.draftStartedAtMs = this.preDraftStartedRevertAt;
+        this.preDraftStartedRevertAt = undefined;
+      }
     }
   }
 
   /**
    * Resolve turn origin and update `lastHumanInteractiveAt` ONLY if `human_interactive`.
-   * Returns `{ resolution, humanIdleMs, resumeGapMs }`.
+   * Returns `{ resolution, humanIdleMs, resumeGapMs, interveningNonHumanTurns, interveningNonHumanAgeMs, draftStartedAtMs }`.
    */
   resolveTurnOrigin(params: {
     messageType: "user" | "custom";
@@ -345,6 +444,9 @@ export class PresenceTracker {
     resolution: TriggerResolution;
     humanIdleMs: number | null;
     resumeGapMs: number | null;
+    interveningNonHumanTurns: number;
+    interveningNonHumanAgeMs: number | null;
+    draftStartedAtMs: number | null;
   } {
     const nowMs = params.nowMs ?? this.now();
     const inputHint = this.pendingInput;
@@ -405,26 +507,54 @@ export class PresenceTracker {
     const previousHumanAt = this.lastHumanInteractiveAt;
     let humanIdleMs: number | null;
     let resumeGapMs: number | null = null;
+    let interveningNonHumanTurns = 0;
+    let interveningNonHumanAgeMs: number | null = null;
+    let draftStartedAtMs: number | null = null;
 
     if (resolution.triggerSource === "human_interactive") {
       this.preKeystrokeRevertAt = undefined;
+      this.preDraftStartedRevertAt = undefined;
+      draftStartedAtMs = this.draftStartedAtMs;
+      this.draftStartedAtMs = null;
+
       if (previousHumanAt !== null) {
         resumeGapMs = Math.max(0, nowMs - previousHumanAt);
       }
+      interveningNonHumanTurns = this.nonHumanTurnsSinceLastHuman;
+      interveningNonHumanAgeMs = this.getInterveningNonHumanAgeMs(nowMs);
+      this.nonHumanTurnsSinceLastHuman = 0;
+      this.lastNonHumanAtMs = null;
+      this.lastNonHumanEndMs = null;
+
       this.lastHumanInteractiveAt = nowMs;
       humanIdleMs = 0;
     } else {
       // Automated / peer wake turns MUST NEVER reset lastHumanInteractiveAt!
       // And if a user-message turn was injected via terminal automation (e.g. tmux send-keys),
-      // roll back any unconfirmed keystroke burst so synthetic wakes don't fake live presence.
-      if (params.messageType === "user" && this.preKeystrokeRevertAt !== undefined) {
-        this.lastKeystrokeAt = this.preKeystrokeRevertAt;
-        this.preKeystrokeRevertAt = undefined;
+      // roll back any unconfirmed keystroke & draft-inception burst so synthetic wakes don't fake live presence.
+      if (params.messageType === "user") {
+        if (this.preKeystrokeRevertAt !== undefined) {
+          this.lastKeystrokeAt = this.preKeystrokeRevertAt;
+          this.preKeystrokeRevertAt = undefined;
+        }
+        if (this.preDraftStartedRevertAt !== undefined) {
+          this.draftStartedAtMs = this.preDraftStartedRevertAt;
+          this.preDraftStartedRevertAt = undefined;
+        }
       }
+      this.nonHumanTurnsSinceLastHuman += 1;
+      this.lastNonHumanAtMs = nowMs;
       humanIdleMs = previousHumanAt !== null ? Math.max(0, nowMs - previousHumanAt) : null;
     }
 
-    return { resolution, humanIdleMs, resumeGapMs };
+    return {
+      resolution,
+      humanIdleMs,
+      resumeGapMs,
+      interveningNonHumanTurns,
+      interveningNonHumanAgeMs,
+      draftStartedAtMs,
+    };
   }
 
   /**

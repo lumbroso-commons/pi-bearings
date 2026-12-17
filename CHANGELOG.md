@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-17
+
+### Added
+- **Intervening non-human turn & draft-inception cues (`MX-20261217-193852-44C535`, `src/presence.ts`, `src/capsule.ts`, `src/index.ts`)**:
+  - Surfaces `intervening_non_human=N (age_ago)` on `human_interactive` turns whenever recognized non-human turns (`pi:bearings:trigger` or configured `triggerPatterns`) occurred since the human's last turn (`0` extra tokens on ordinary 1-on-1 or agent-only turns), and persists intervening counts cleanly across `pi --resume` / `/tree`.
+  - Records `draftStartedAtMs` on `0 -> >0` editor draft transition (clearing on abandoned/emptied drafts and rolling back on synthetic terminal wakes), surfacing `draft_started=before_prev_turn` when the user started composing before the preceding turn finished streaming even if they submitted after it settled.
+  - Exposes `interveningNonHumanTurns`, `interveningNonHumanAgeMs`, and `draftStartedBeforePrevEndMs` on `BearingsTurnEvent` (`protocol: 1`).
+
 ## [0.3.4] - 2026-12-17
 
 ### Fixed
@@ -65,7 +73,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.1...v0.3.2

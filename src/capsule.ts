@@ -115,6 +115,12 @@ export function shouldEmitCapsule(
   if (snapshot.queuedBeforePrevEndMs !== null) {
     return true;
   }
+  if (snapshot.draftStartedBeforePrevEndMs !== null) {
+    return true;
+  }
+  if (snapshot.triggerSource === "human_interactive" && snapshot.interveningNonHumanTurns > 0) {
+    return true;
+  }
   if (snapshot.slowTools.length > 0) {
     return true;
   }
@@ -235,6 +241,15 @@ export function formatBearingsCapsule(
         if (snapshot.queuedBeforePrevEndMs !== null) {
           const sec = Math.max(1, Math.round(snapshot.queuedBeforePrevEndMs / 1000));
           segments.push(`queued_mid_stream=${sec}s_before_prev_end`);
+        } else if (snapshot.draftStartedBeforePrevEndMs !== null) {
+          segments.push("draft_started=before_prev_turn");
+        }
+        if (snapshot.triggerSource === "human_interactive" && snapshot.interveningNonHumanTurns > 0) {
+          const agePart =
+            snapshot.interveningNonHumanAgeMs !== null
+              ? ` (${formatDurationCompact(snapshot.interveningNonHumanAgeMs)}_ago)`
+              : "";
+          segments.push(`intervening_non_human=${snapshot.interveningNonHumanTurns}${agePart}`);
         }
         break;
       }

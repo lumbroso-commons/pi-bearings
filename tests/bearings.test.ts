@@ -680,4 +680,143 @@ describe("pi-bearings extension end-to-end", () => {
     const filePaths = entry?.files?.map((f) => f.path) ?? [];
     expect(filePaths).toContain("skills/bearings-agency/SKILL.md");
   });
+
+  it("MX-20261217-193852-44C535: surfaces intervening_non_human and draft_started=before_prev_turn without false positives on abandoned drafts", async () => {
+    let clock = new Date(2026, 11, 17, 0, 0, 0).getTime();
+    const h = createMockPiHarness({
+      now: () => clock,
+      env: {},
+      sessionId: "sess-mx-44c535",
+      config: {
+        triggerPatterns: [
+          { pattern: /^\[wake(?:\s+from\s+([^\s\]:\n]+))?\]/i, kind: "peer_wake" },
+        ],
+      },
+    });
+
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // T0: Human interactive turn
+    await h.fire("input", { type: "input", text: "analyze A", source: "interactive" });
+    await h.fire("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "analyze A",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "assistant", content: [], timestamp: clock },
+    });
+
+    // T0 + 14h 08m: Recognized non-human peer wake runs and finishes at T0 + 14h 18m
+    clock += 14 * 60 * 60_000 + 8 * 60_000;
+    await h.fire("input", { type: "input", text: "[wake from peer] status check", source: "interactive" });
+    const [wakeCap] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "[wake from peer] status check",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    // Agent-only turns emit 0 intervening_non_human tokens
+    expect(wakeCap.message.content).not.toContain("intervening_non_human");
+
+    clock += 10 * 60_000;
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "assistant", content: [], timestamp: clock - 10 * 60_000 },
+    });
+
+    // T0 + 14h 29m (11m after automated turn settled): human submits reply to T0!
+    clock += 11 * 60_000;
+    await h.fire("input", { type: "input", text: "looks good on A", source: "interactive" });
+    const [resumedCap] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "looks good on A",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    expect(resumedCap.message.content).toContain("trigger=human_interactive");
+    expect(resumedCap.message.content).toContain("intervening_non_human=1 (11m_ago)");
+
+    const turnEvents = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn");
+    const lastTurn = turnEvents[turnEvents.length - 1]?.data as any;
+    expect(lastTurn.interveningNonHumanTurns).toBe(1);
+    expect(lastTurn.interveningNonHumanAgeMs).toBe(11 * 60_000);
+
+    // Next normal 1-on-1 human turn has 0 intervening_non_human clutter
+    clock += 5_000;
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "assistant", content: [], timestamp: clock - 5_000 },
+    });
+    clock += 5_000;
+    await h.fire("input", { type: "input", text: "follow up", source: "interactive" });
+    const [normalCap] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "follow up",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    if (normalCap) {
+      expect(normalCap.message.content).not.toContain("intervening_non_human");
+      expect(normalCap.message.content).not.toContain("draft_started");
+    }
+
+    // Draft-inception crossing test:
+    // 1. Abandoned draft (>0 then back to 0) must NOT false-positive
+    h.setEditorText("abandoned");
+    h.sendTerminalInput("abandoned");
+    await Promise.resolve();
+    h.setEditorText("");
+    h.sendTerminalInput("\x7f");
+    await Promise.resolve();
+
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "assistant", content: [], timestamp: clock },
+    });
+
+    clock += 10_000;
+    await h.fire("input", { type: "input", text: "fresh thought", source: "interactive" });
+    const [freshCap] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "fresh thought",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    if (freshCap) {
+      expect(freshCap.message.content).not.toContain("draft_started");
+    }
+
+    // 2. Real draft started BEFORE preceding assistant turn ends, submitted AFTER it settled
+    clock += 5_000;
+    h.setEditorText("started early");
+    h.sendTerminalInput("started early");
+    await Promise.resolve();
+
+    clock += 10_000;
+    await h.fire("message_end", {
+      type: "message_end",
+      message: { role: "assistant", content: [], timestamp: clock - 10_000 },
+    });
+
+    clock += 30_000; // submitted 30s AFTER assistant finished streaming (queued_mid_stream is null!)
+    h.setEditorText("");
+    await h.fire("input", { type: "input", text: "started early", source: "interactive" });
+    const [draftCrossCap] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "started early",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+    expect(draftCrossCap.message.content).toContain("draft_started=before_prev_turn");
+    expect(draftCrossCap.message.content).not.toContain("queued_mid_stream");
+  });
 });
