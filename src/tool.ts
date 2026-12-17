@@ -104,7 +104,7 @@ export function registerSetBearingsTool(
       "Tune situational bearings (verbosity, typingIndicator, typingBrakeMs, toolAnomalyRatio, cacheWarmthCues, externalSignals, capsuleAtoms) unless locked.",
     promptGuidelines: [
       "All optional bearings knobs default to low-noise / off; enable only what your current task needs and turn them back off when done.",
-      "Load the bearings-agency skill for when and why to tune each knob (or when the human locked overrides via /bearings lock).",
+      "Do not pre-check /bearings lock: set_bearings enforces the lock deterministically at execution time (only stop retrying if set_bearings returns locked: true). Load the bearings-agency skill for when and why to tune each knob.",
     ],
     parameters: SetBearingsParamsSchema,
     annotations: {

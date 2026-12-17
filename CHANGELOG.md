@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-17
+
+### Fixed
+- **Internal `pi-bearings:*` capsule classification in `bearings_timelog` (`src/timelog.ts`)**: Labels `pi-bearings:*` custom messages (e.g. `pi-bearings:capsule`) as `origin: "system"` (preserving `customType`) instead of misclassifying them as external `origin: "injected"` / `triggerSource: "async_callback"` turns.
+- **Clarified `set_bearings` execution-time lock contract (`src/tool.ts`, `skills/bearings-agency/SKILL.md`)**: Explicitly documents that `set_bearings` enforces `/bearings lock` deterministically at execution time so callers/overseers never try to pre-verify lock state via `/bearings doctor`.
+
 ## [0.3.2] - 2026-12-16
 
 ### Changed
@@ -54,7 +60,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.2.0...v0.3.0

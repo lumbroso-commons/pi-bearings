@@ -3,7 +3,7 @@ name: bearings-agency
 description: Use when a wake, cron, or async callback arrives and you cannot tell whether the human is watching; before compacting or reorganizing a large context (cache warmth); when a tool call runs several times slower than your session norm; when acting while the human may be mid-keystroke; or when filing an MX feature report. Teaches which bearings knob fits each state, what it changes, and when to turn it back off — everything optional stays off by default.
 ---
 
-<!-- bearings-agency 0.3.2 — on divergence, set_bearings tool schema and /bearings doctor win and this file has rotted -->
+<!-- bearings-agency 0.3.3 — on divergence, set_bearings tool schema and /bearings doctor win and this file has rotted -->
 
 # Bearings Agency: Tuning Situational Bandwidth
 
@@ -14,7 +14,7 @@ Situational telemetry occupies perceptual bandwidth (Miller's Law). `pi-bearings
 Leave every optional knob **off** (`mode: "quiet"`, `typingIndicator: false`, `typingBrakeMs: 0`, `toolAnomalyRatio: 0`) when:
 - You are answering a short, direct, single-turn question from an interactive human.
 - You are running an autonomous background batch job where no human is watching the pane (`typingBrakeMs` MUST stay `0`).
-- The human locked overrides via `/bearings lock` (do not retry `set_bearings`).
+- The human locked overrides (`set_bearings` enforces `/bearings lock` deterministically at execution time — no need to pre-check, just do not retry in a loop if it returns `locked: true`).
 
 ---
 

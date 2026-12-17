@@ -85,6 +85,44 @@ describe("Branch Timelog & Bulk Temporal Calculator", () => {
     expect(usersOnly.entries[0]?.turnIndex).toBe(5);
   });
 
+  it("classifies internal pi-bearings:* custom messages as origin='system' rather than async_callback", () => {
+    const t0 = new Date(2026, 11, 17, 2, 0, 0).getTime();
+    const entries: SessionEntry[] = [
+      {
+        type: "custom_message",
+        id: "cm1",
+        parentId: null,
+        timestamp: new Date(t0).toISOString(),
+        customType: "pi-bearings:capsule",
+        content: "[bearings: trigger=human_interactive]",
+        display: false,
+      } as never,
+      {
+        type: "custom_message",
+        id: "cm2",
+        parentId: "cm1",
+        timestamp: new Date(t0 + 5_000).toISOString(),
+        customType: "pi-soundings:resolution",
+        content: "Human resolved sounding",
+        display: true,
+      } as never,
+    ];
+
+    const log = buildBranchTimelog(entries);
+    expect(log.entries[0]).toMatchObject({
+      role: "custom",
+      origin: "system",
+      customType: "pi-bearings:capsule",
+    });
+    expect(log.entries[0]?.triggerSource).toBeUndefined();
+    expect(log.entries[1]).toMatchObject({
+      role: "custom",
+      origin: "injected",
+      customType: "pi-soundings:resolution",
+      triggerSource: "async_callback",
+    });
+  });
+
   it("executes batch temporal math deterministically across ops", () => {
     const now = Date.parse("2026-12-16T15:00:00.000Z");
     const results = executeTimeCalcBatch(

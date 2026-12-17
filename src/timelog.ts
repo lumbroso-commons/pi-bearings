@@ -11,6 +11,7 @@ export interface TimelogEntry {
   role: "user" | "assistant" | "toolResult" | "custom" | "compaction";
   origin: TimelogOrigin;
   provenance: "observed" | "restored" | "summarized";
+  customType?: string;
   triggerSource?: BearingsTriggerSource;
   triggerSender?: string;
   timestampMs: number;
@@ -127,6 +128,7 @@ export function buildBranchTimelog(
 
     let role: TimelogEntry["role"];
     let origin: TimelogOrigin;
+    let customType: string | undefined;
     let triggerSource: BearingsTriggerSource | undefined;
     let triggerSender: string | undefined;
     let durationMs: number | undefined;
@@ -136,8 +138,13 @@ export function buildBranchTimelog(
 
     if (entry.type === "custom_message") {
       role = "custom";
-      origin = "injected";
-      triggerSource = "async_callback";
+      customType = entry.customType;
+      if (entry.customType.startsWith("pi-bearings:")) {
+        origin = "system";
+      } else {
+        origin = "injected";
+        triggerSource = "async_callback";
+      }
       if (options.includePreview) {
         preview = extractTextPreview(entry.content);
       }
@@ -199,6 +206,7 @@ export function buildBranchTimelog(
       role,
       origin,
       provenance: "restored",
+      ...(customType ? { customType } : {}),
       ...(triggerSource ? { triggerSource } : {}),
       ...(triggerSender ? { triggerSender } : {}),
       timestampMs: ts,
