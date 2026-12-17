@@ -23,12 +23,7 @@ export const DEFAULT_AWAY_STOP_IDLE_MS = 15 * 60_000;
 export const CACHE_WARMING_MIN_SAVINGS_USD = 0.05;
 export const FOCUSED_CONTINUATION_PROBABILITY = 0.45;
 
-export const DEFAULT_FALLBACK_PATTERNS: readonly TriggerFallbackPattern[] = [
-  { pattern: /^\[wake(?:\s+from\s+([^\s\]:\n]+)(?:\s+via\s+[^\]:\n]+)?)?\]/i, kind: "peer_wake" },
-  { pattern: /^FOUNDING INVITATION\s+from\s+([^\s:(\n]+)/i, kind: "peer_wake" },
-  { pattern: /^\[async(?:\s+from\s+([^\s\]:\n]+)(?:\s+via\s+[^\]:\n]+)?)?\]/i, kind: "async_callback" },
-  { pattern: /^\[cron(?:\s+from\s+([^\s\]:\n]+)(?:\s+via\s+[^\]:\n]+)?)?\]/i, kind: "rpc_or_cron" },
-];
+export const DEFAULT_FALLBACK_PATTERNS: readonly TriggerFallbackPattern[] = [];
 
 export type ExecCommandFn = (
   command: string,

@@ -216,7 +216,10 @@ export function createMockPiHarness(
     },
   } as unknown as ExtensionAPI;
 
-  piBearingsExtension(pi, options);
+  piBearingsExtension(pi, {
+    agentDir: "/nonexistent-test-agent-dir",
+    ...options,
+  });
 
   return {
     pi,

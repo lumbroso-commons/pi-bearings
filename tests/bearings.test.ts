@@ -557,6 +557,11 @@ describe("pi-bearings extension end-to-end", () => {
       sessionId: "sess-v030",
       initialEntries: resumedEntries,
       model: { provider: "anthropic", id: "claude-opus-5.5", promptCache: { short: 300, long: 3600 } } as never,
+      config: {
+        triggerPatterns: [
+          { pattern: /^\[wake(?:\s+from\s+([^\s\]:\n]+))?\]/i, kind: "peer_wake" },
+        ],
+      },
     });
 
     await h.fire("session_start", { type: "session_start", reason: "resume" });

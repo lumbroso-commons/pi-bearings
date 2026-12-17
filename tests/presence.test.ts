@@ -89,7 +89,12 @@ describe("PresenceTracker", () => {
 
   it("never resets humanIdleMs on peer_wake, async_callback, or rpc_or_cron turns", () => {
     let clock = 1_000_000;
-    const tracker = new PresenceTracker({ now: () => clock });
+    const tracker = new PresenceTracker({
+      now: () => clock,
+      fallbackPatterns: [
+        { pattern: /^\[wake(?:\s+from\s+([^\s\]:\n]+)(?:\s+via\s+[^\]:\n]+)?)?\]/i, kind: "peer_wake" },
+      ],
+    });
 
     // Turn 1: human interactive
     tracker.recordInputEvent({ source: "interactive", text: "build feature X" });
@@ -196,10 +201,24 @@ describe("PresenceTracker", () => {
   });
 
   describe("Regression tests", () => {
-    it("extracts sender cleanly from [wake from <sender> via <transport>] without including 'via ...'", () => {
-      // Bug: initial regex captured everything up to ']', yielding "peer@hive via just-wake"
-      const tracker = new PresenceTracker();
-      const res = tracker.resolveTurnOrigin({
+    it("ships zero hardcoded wake/estate prefix patterns by default and classifies only configured triggerPatterns", () => {
+      // Zero overfit invariant: external users pasting "[wake..." or "FOUNDING INVITATION..."
+      // must NOT be misclassified as automated unless triggerPatterns or pi:bearings:trigger claims it.
+      const defaultTracker = new PresenceTracker();
+      const plain = defaultTracker.resolveTurnOrigin({
+        messageType: "user",
+        promptText: "[wake from peer@hive via just-wake] hello",
+        mode: "tui",
+      });
+      expect(plain.resolution).toEqual({ triggerSource: "human_interactive" });
+
+      const configuredTracker = new PresenceTracker({
+        fallbackPatterns: [
+          { pattern: /^\[wake(?:\s+from\s+([^\s\]:\n]+)(?:\s+via\s+[^\]:\n]+)?)?\]/i, kind: "peer_wake" },
+          { pattern: /^FOUNDING INVITATION\s+from\s+([^\s:(\n]+)/i, kind: "peer_wake" },
+        ],
+      });
+      const res = configuredTracker.resolveTurnOrigin({
         messageType: "user",
         promptText: "[wake from graphite@consulate via just-wake] hello",
         mode: "tui",
@@ -209,7 +228,7 @@ describe("PresenceTracker", () => {
         triggerSender: "graphite@consulate",
       });
 
-      const foundRes = tracker.resolveTurnOrigin({
+      const foundRes = configuredTracker.resolveTurnOrigin({
         messageType: "user",
         promptText: "FOUNDING INVITATION from graphite@consulate (pneumatic ADR-0020/0030): ...",
         mode: "tui",
@@ -222,7 +241,10 @@ describe("PresenceTracker", () => {
 
     it("rolls back synthetic keystroke bursts on non-human user turns while preserving real keystrokes across async custom turns", () => {
       let clock = 1_000_000;
-      const tracker = new PresenceTracker({ now: () => clock });
+      const tracker = new PresenceTracker({
+        now: () => clock,
+        fallbackPatterns: [{ pattern: /^\[wake(?:\s+from\s+([^\s\]:\n]+))?\]/i, kind: "peer_wake" }],
+      });
 
       // Real human keystroke + prompt at t=1_000_000
       tracker.observeTerminalInput("hello");

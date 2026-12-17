@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-16
+
+### Changed
+- **Zero hardcoded wake/estate prefix patterns (`src/presence.ts`)**: Emptied `DEFAULT_FALLBACK_PATTERNS` so `pi-bearings` ships zero hardcoded private/wake string scrapers by default; non-human turns are identified via Pi's `InputEvent.source` / `messageType: "custom"`, the structured `pi:bearings:trigger` (`protocol: 1`) bus, or user-configured `triggerPatterns` in `~/.pi/agent/bearings.json` / `.pi/bearings.json`.
+- **Deterministic store ordering & `timelog` provenance (`src/store.ts`, `src/timelog.ts`, `src/codemode.ts`)**: Sorted plugin store segments deterministically by `id:key`, added explicit `compaction` horizon markers plus `origin` (`human | assistant | tool | injected | system`) and `provenance` (`restored | summarized`) to `bearings_timelog`, and added standalone solo-user framing in `README.md`.
+
 ## [0.3.1] - 2026-12-16
 
 ### Fixed
@@ -48,7 +54,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.1.1...v0.2.0

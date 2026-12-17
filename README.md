@@ -16,7 +16,7 @@ A conversation transcript is a timeless state buffer: a message sent **3 seconds
 
 `pi-bearings` restores shared situational common ground in both directions:
 
-1. **Direction of Origin (`trigger_source`)**: Distinguishes `human_interactive` from `peer_wake`, `async_callback`, `rpc_or_cron`, and `headless_print` — accepting structured trigger claims over `pi.events` (`pi:bearings:trigger`, `protocol: 1`) so inter-agent orchestrators never need string-scraping hacks (with optional `[wake ...]`, `[async ...]`, `[cron ...]` bracket prefixes documented as a lightweight fallback convention, customizable in `bearings.json`).
+1. **Direction of Origin (`trigger_source`)**: Distinguishes `human_interactive` from `peer_wake`, `async_callback`, `rpc_or_cron`, and `headless_print` — accepting structured trigger claims over `pi.events` (`pi:bearings:trigger`, `protocol: 1`) so inter-agent orchestrators never need string-scraping hacks (zero hardcoded wake/bot prefixes out of the box; optional custom `triggerPatterns` can be added in `~/.pi/agent/bearings.json`).
 2. **Range & Presence (`human_idle` + `pane`)**: Tracks true elapsed time since the **human** last spoke (never reset by automated wakes) alongside live terminal focus (`DECSET 1004`), filtered live keystrokes (rolling back injected automation bursts), and `tmux` client/session attachment (`#{session_attached}:#{client_attached}:#{window_active}`), conditioning Pi's `cache_warming_decision` hook on real presence.
 3. **Stream Causality (`Written at ...` + Mid-Stream Overlap)**:
    - *Model → Human*: Monochrome, zero-emoji footer badge (`Written at 14:32:08 (4m ago) ·`) via `ctx.ui.setStatus`, keeping Pi's built-in footer 100% intact.

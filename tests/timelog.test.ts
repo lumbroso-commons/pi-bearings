@@ -62,7 +62,10 @@ describe("Branch Timelog & Bulk Temporal Calculator", () => {
       },
     ];
 
-    const log = buildBranchTimelog(entries, { includePreview: true });
+    const log = buildBranchTimelog(entries, {
+      includePreview: true,
+      fallbackPatterns: [{ pattern: /^\[wake(?:\s+from\s+([^\s\]:\n]+))?\]/i, kind: "peer_wake" }],
+    });
     expect(log.totalEntries).toBe(5);
     expect(log.totalDurationMs).toBe(120_000);
     expect(log.entries[0]?.triggerSource).toBe("human_interactive");
