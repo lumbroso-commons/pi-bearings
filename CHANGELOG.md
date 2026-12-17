@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-17
+
 ### Fixed
 - **`pi:service-tier:state` consumer sync to `RFC-0001` Rev 7 (`src/types.ts`, `src/capsule.ts`, `src/index.ts`)**: Reads `attribution ?? setter` (supporting `"human" | "model" | "schedule"`), compares `baselineTier` against `requestedTier` instead of `displayLabel` (suppressing redundant `baseline=flex` on `/slow` baseline turns), and includes `source` + `sessionId` on `pi:service-tier:query`.
 
@@ -63,7 +65,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.0...v0.3.1
