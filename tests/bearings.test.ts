@@ -75,8 +75,14 @@ describe("pi-bearings extension end-to-end", () => {
     h.setExecImpl(async () => ({ stdout: "1::1:1\n", stderr: "", code: 0 }));
 
     await h.fire("session_start", { type: "session_start", reason: "startup" });
-    // Queries pi-gear on startup for load-order independence
-    expect(h.emittedEvents.some((e) => e.channel === "pi:service-tier:query")).toBe(true);
+    // Queries pi-gear on startup for load-order independence (RFC-0001 Rev 7 includes source + sessionId)
+    const serviceTierQuery = h.emittedEvents.find((e) => e.channel === "pi:service-tier:query")?.data as any;
+    expect(serviceTierQuery).toMatchObject({
+      protocol: 1,
+      source: "pi-bearings",
+      requester: "pi-bearings",
+      sessionId: "sess-xyz",
+    });
 
     // Simulate pi-gear emitting state
     h.emitBus("pi:service-tier:state", {

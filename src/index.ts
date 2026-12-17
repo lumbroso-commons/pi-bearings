@@ -899,7 +899,9 @@ export default function piBearingsExtension(
     const sessionId = ctx.sessionManager.getSessionId();
     pi.events?.emit?.("pi:service-tier:query", {
       protocol: 1,
+      source: "pi-bearings",
       requester: "pi-bearings",
+      ...(sessionId ? { sessionId } : {}),
     });
     pi.events?.emit?.("pi:bearings:providers:query", {
       protocol: 1,

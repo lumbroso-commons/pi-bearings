@@ -33,8 +33,10 @@ function formatServiceTierSignature(
   if (!serviceTier || !isExternalSignalEnabled("pi-gear", externalSignals)) return "none";
   return [
     serviceTier.displayLabel ?? serviceTier.requestedTier,
-    serviceTier.baselineTier ?? "",
-    serviceTier.setter ?? "",
+    serviceTier.baselineTier && serviceTier.baselineTier !== serviceTier.requestedTier
+      ? serviceTier.baselineTier
+      : "",
+    serviceTier.attribution ?? serviceTier.setter ?? "",
     serviceTier.paused ? "paused" : "",
   ].join("|");
 }
@@ -164,11 +166,12 @@ function formatPresenceParts(snapshot: BearingsSnapshot): string | null {
 function formatServiceTierPart(serviceTier: PiServiceTierStateSnapshot): string {
   const label = serviceTier.displayLabel ?? serviceTier.requestedTier;
   const extras: string[] = [];
-  if (serviceTier.baselineTier && serviceTier.baselineTier !== label) {
+  if (serviceTier.baselineTier && serviceTier.baselineTier !== serviceTier.requestedTier) {
     extras.push(`baseline=${serviceTier.baselineTier}`);
   }
-  if (serviceTier.setter) {
-    extras.push(serviceTier.setter);
+  const attr = serviceTier.attribution ?? serviceTier.setter;
+  if (attr) {
+    extras.push(attr);
   }
   if (serviceTier.paused) {
     extras.push("paused");

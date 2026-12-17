@@ -171,5 +171,22 @@ describe("Capsules & Regime Transitions", () => {
     expect(customCap).toBe(
       "[bearings: trigger=human_interactive · pi=1.10.0 · session_id=sess-cap-1 · pi-tribune.verdicts=2]",
     );
+
+    // RFC-0001 Rev 7: compare baselineTier against requestedTier (never displayLabel),
+    // and prefer attribution over legacy setter.
+    const sameBaselineSnap = makeSnapshot({
+      serviceTier: {
+        protocol: 1,
+        source: "pi-gear",
+        requestedTier: "flex",
+        displayLabel: "slow",
+        baselineTier: "flex",
+        attribution: "schedule",
+        timestamp: 1000,
+      },
+    });
+    const rev7Cap = formatBearingsCapsule(sameBaselineSnap);
+    expect(rev7Cap).toContain("gear=slow (schedule)");
+    expect(rev7Cap).not.toContain("baseline=flex");
   });
 });

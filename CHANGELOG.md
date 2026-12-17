@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- **`pi:service-tier:state` consumer sync to `RFC-0001` Rev 7 (`src/types.ts`, `src/capsule.ts`, `src/index.ts`)**: Reads `attribution ?? setter` (supporting `"human" | "model" | "schedule"`), compares `baselineTier` against `requestedTier` instead of `displayLabel` (suppressing redundant `baseline=flex` on `/slow` baseline turns), and includes `source` + `sessionId` on `pi:service-tier:query`.
+
 ## [0.3.3] - 2026-12-17
 
 ### Fixed

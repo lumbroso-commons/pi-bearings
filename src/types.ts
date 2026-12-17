@@ -167,6 +167,7 @@ export interface PiServiceTierStateSnapshot {
   requestedTier: "async" | "flex" | "standard" | "priority" | "ultrafast";
   displayLabel?: string;
   baselineTier?: string;
+  attribution?: "human" | "model" | "schedule" | (string & {});
   setter?: "human" | "model";
   strict?: boolean;
   paused?: boolean;
