@@ -67,6 +67,7 @@ import {
   type BearingsAtomId,
   type BearingsDeadline,
   type BearingsHumanActiveEvent,
+  type BearingsHumanPresenceEvent,
   type BearingsPersistedState,
   type BearingsProvenanceAtoms,
   type BearingsQueryEvent,
@@ -97,6 +98,7 @@ export {
   type BearingsFeedbackReport,
   type BearingsFeedbackSource,
   type BearingsHumanActiveEvent,
+  type BearingsHumanPresenceEvent,
   type BearingsPersistedState,
   type BearingsProvenanceAtoms,
   type BearingsQueryEvent,
@@ -233,6 +235,7 @@ const OVERLAP_ENTRY_TYPE = "pi-bearings.overlap";
 const CAPSULE_CUSTOM_TYPE = "pi-bearings:capsule";
 const TYPING_INDICATOR_WINDOW_MS = 10_000;
 const TYPING_INDICATOR_COOLDOWN_MS = 3_000;
+const FOCUS_PRESENCE_COOLDOWN_MS = 5_000;
 const TYPING_BRAKE_STEP_MS = 200;
 const BUILTIN_READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 
@@ -355,6 +358,8 @@ export default function piBearingsExtension(
   let lastCapsuleAtMs: number | null = null;
   let lastTurnEvent: BearingsTurnEvent | null = null;
   let lastTypingCueAt = 0;
+  let lastFocusPresencePulseAt: number | null = null;
+  let lastKeystrokePresencePulseAt: number | null = null;
   let agentTurnCount = 0;
   let awaitingInitialUserMessageEnd = false;
 
@@ -430,6 +435,25 @@ export default function piBearingsExtension(
     footerTimer.unref?.();
   }
 
+  function emitHumanPresence(
+    kind: BearingsHumanPresenceEvent["kind"],
+    ctx: ExtensionContext | undefined,
+    ts: number,
+  ): void {
+    const sessionId = ctx?.sessionManager?.getSessionId?.();
+    const payload: BearingsHumanPresenceEvent = {
+      protocol: BEARINGS_PROTOCOL_VERSION,
+      source: "pi-bearings",
+      ...(sessionId ? { sessionId } : {}),
+      kind,
+      terminalFocused: presence.getTerminalFocused(),
+      lastKeystrokeAgeMs: presence.getLastKeystrokeAgeMs(ts),
+      humanIdleMs: presence.getCurrentHumanIdleMs(ts),
+      timestamp: ts,
+    };
+    pi.events?.emit?.("pi:bearings:human-presence", payload);
+  }
+
   function bindTerminalListener(ctx: ExtensionContext): void {
     if (unsubTerminalInput) {
       unsubTerminalInput();
@@ -437,16 +461,37 @@ export default function piBearingsExtension(
     }
     if (ctx.hasUI && typeof ctx.ui.onTerminalInput === "function") {
       unsubTerminalInput = ctx.ui.onTerminalInput((data) => {
+        const nowMs = now();
+        const prevFocused = presence.getTerminalFocused();
         presence.observeTerminalInput(data);
+        const nextFocused = presence.getTerminalFocused();
+
+        if (prevFocused !== true && nextFocused === true) {
+          if (
+            lastFocusPresencePulseAt === null ||
+            nowMs - lastFocusPresencePulseAt >= FOCUS_PRESENCE_COOLDOWN_MS
+          ) {
+            lastFocusPresencePulseAt = nowMs;
+            emitHumanPresence("focus_in", ctx, nowMs);
+          }
+        }
+
         const stripped = data.replace(/\x1b\[[IO]/g, "");
         if (stripped.length > 0) {
           const immediateLen = readEditorDraftLength(ctx);
-          presence.syncDraftState(immediateLen, now());
+          presence.syncDraftState(immediateLen, nowMs);
           queueMicrotask(() => {
             if (activeCtx === ctx) {
               presence.syncDraftState(readEditorDraftLength(ctx), now());
             }
           });
+          if (
+            lastKeystrokePresencePulseAt === null ||
+            nowMs - lastKeystrokePresencePulseAt >= config.presenceEventCooldownMs
+          ) {
+            lastKeystrokePresencePulseAt = nowMs;
+            emitHumanPresence("keystroke", ctx, nowMs);
+          }
         }
         return undefined;
       });
@@ -900,6 +945,7 @@ export default function piBearingsExtension(
     presence.recordHumanActivity(ts);
     if (activeCtx) {
       persistState({ lastHumanInteractiveAt: presence.getLastHumanInteractiveAt() ?? ts });
+      emitHumanPresence("human_active", activeCtx, ts);
     }
   });
 

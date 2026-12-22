@@ -164,7 +164,7 @@ describe("pi-bearings extension end-to-end", () => {
     });
     const lastStatus = h.statuses[h.statuses.length - 1];
     expect(lastStatus?.key).toBe(BEARINGS_STATUS_KEY);
-    expect(lastStatus?.text).toContain("Written at 14:00:00 (just now) ·");
+    expect(lastStatus?.text).toBe("Written at 14:00:00 (just now)");
 
     // Set deadline via /bearings deadline
     await h.runCommand("bearings", 'deadline +1h30m "TACL submission"');
@@ -190,8 +190,8 @@ describe("pi-bearings extension end-to-end", () => {
     h.setBranchEntries(olderBranch);
     await h.fire("session_tree", { type: "session_tree", newLeafId: "m1", oldLeafId: "e2" });
     await h.runCommand("bearings", "status");
-    expect(h.notifications[h.notifications.length - 1]?.message).not.toContain("TACL submission");
-    expect(h.statuses[h.statuses.length - 1]?.text).toContain("Written at 13:58:00 (2m ago) ·");
+    expect(notificationsLast(h)).not.toContain("TACL submission");
+    expect(h.statuses[h.statuses.length - 1]?.text).toBe("Written at 13:58:00 (2m ago)");
 
     // Clean shutdown stops interval without errors
     await h.fire("session_shutdown", { type: "session_shutdown", reason: "quit" });
@@ -819,4 +819,60 @@ describe("pi-bearings extension end-to-end", () => {
     expect(draftCrossCap.message.content).toContain("draft_started=before_prev_turn");
     expect(draftCrossCap.message.content).not.toContain("queued_mid_stream");
   });
+
+  it("emits throttled pi:bearings:human-presence edges on focus_in and keystroke bursts so sibling extensions avoid onTerminalInput", async () => {
+    let clock = 10_000_000;
+    const h = createMockPiHarness({ now: () => clock, env: {}, sessionId: "sess-presence-edge" });
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // 1. Focus-in edge fires immediately on null/false -> true transition
+    h.sendTerminalInput("\x1b[I");
+    let pulses = h.emittedEvents
+      .filter((e) => e.channel === "pi:bearings:human-presence")
+      .map((e) => e.data as any);
+    expect(pulses).toHaveLength(1);
+    expect(pulses[0]).toMatchObject({
+      protocol: 1,
+      source: "pi-bearings",
+      sessionId: "sess-presence-edge",
+      kind: "focus_in",
+      terminalFocused: true,
+    });
+
+    // Repeated \x1b[I while already focused does NOT emit duplicate focus_in
+    clock += 10_000;
+    h.sendTerminalInput("\x1b[I");
+    pulses = h.emittedEvents.filter((e) => e.channel === "pi:bearings:human-presence").map((e) => e.data as any);
+    expect(pulses).toHaveLength(1);
+
+    // 2. First keystroke emits `keystroke` pulse; rapid follow-ups within 60s cooldown are throttled
+    clock += 1_000;
+    h.sendTerminalInput("a");
+    clock += 500;
+    h.sendTerminalInput("b");
+    clock += 500;
+    h.sendTerminalInput("c");
+    pulses = h.emittedEvents.filter((e) => e.channel === "pi:bearings:human-presence").map((e) => e.data as any);
+    expect(pulses).toHaveLength(2);
+    expect(pulses[1]).toMatchObject({ kind: "keystroke", lastKeystrokeAgeMs: 0 });
+
+    // 3. Past 60s cooldown, next keystroke emits another pulse
+    clock += 61_000;
+    h.sendTerminalInput("d");
+    pulses = h.emittedEvents.filter((e) => e.channel === "pi:bearings:human-presence").map((e) => e.data as any);
+    expect(pulses).toHaveLength(3);
+    expect(pulses[2]?.kind).toBe("keystroke");
+
+    // 4. Focus-out then focus-in again after cooldown fires focus_in
+    h.sendTerminalInput("\x1b[O");
+    clock += 6_000;
+    h.sendTerminalInput("\x1b[I");
+    pulses = h.emittedEvents.filter((e) => e.channel === "pi:bearings:human-presence").map((e) => e.data as any);
+    expect(pulses).toHaveLength(4);
+    expect(pulses[3]?.kind).toBe("focus_in");
+  });
 });
+
+function notificationsLast(h: ReturnType<typeof createMockPiHarness>): string | undefined {
+  return h.notifications[h.notifications.length - 1]?.message;
+}

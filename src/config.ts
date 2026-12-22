@@ -33,6 +33,7 @@ export interface BearingsConfig {
   resumeGapThresholdMs: number;
   awayStopUnfocusedMs: number;
   awayStopIdleMs: number;
+  presenceEventCooldownMs: number;
   allowAutonomousFeedbackReports: boolean;
   autonomousFeedbackMaxPer24h: number;
   minTurnsForAutonomousReport: number;
@@ -56,6 +57,7 @@ export interface PartialBearingsConfig {
   resumeGapThresholdMs?: number;
   awayStopUnfocusedMs?: number;
   awayStopIdleMs?: number;
+  presenceEventCooldownMs?: number;
   allowAutonomousFeedbackReports?: boolean;
   autonomousFeedbackMaxPer24h?: number;
   minTurnsForAutonomousReport?: number;
@@ -78,6 +80,7 @@ export const DEFAULT_BEARINGS_CONFIG: BearingsConfig = {
   resumeGapThresholdMs: 15 * 60_000,
   awayStopUnfocusedMs: 5 * 60_000,
   awayStopIdleMs: 15 * 60_000,
+  presenceEventCooldownMs: 60_000,
   allowAutonomousFeedbackReports: false,
   autonomousFeedbackMaxPer24h: 2,
   minTurnsForAutonomousReport: 3,
@@ -235,6 +238,13 @@ function applyLayer(target: BearingsConfig, layer: Record<string, unknown>): voi
     layer.awayStopIdleMs >= 0
   ) {
     target.awayStopIdleMs = layer.awayStopIdleMs;
+  }
+  if (
+    typeof layer.presenceEventCooldownMs === "number" &&
+    Number.isFinite(layer.presenceEventCooldownMs) &&
+    layer.presenceEventCooldownMs >= 0
+  ) {
+    target.presenceEventCooldownMs = layer.presenceEventCooldownMs;
   }
   if (typeof layer.allowAutonomousFeedbackReports === "boolean") {
     target.allowAutonomousFeedbackReports = layer.allowAutonomousFeedbackReports;

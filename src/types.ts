@@ -95,6 +95,17 @@ export interface BearingsHumanActiveEvent {
   timestamp?: number;
 }
 
+export interface BearingsHumanPresenceEvent {
+  protocol: 1;
+  source: "pi-bearings";
+  sessionId?: string;
+  kind: "focus_in" | "keystroke" | "human_active";
+  terminalFocused: boolean | null;
+  lastKeystrokeAgeMs: number | null;
+  humanIdleMs: number | null;
+  timestamp: number;
+}
+
 export type BearingsContributionCadence = "on_change" | "when_non_empty" | "store_only";
 
 /**

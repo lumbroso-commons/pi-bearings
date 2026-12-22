@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Throttled `pi:bearings:human-presence` (`protocol: 1`) bus event (`src/types.ts`, `src/config.ts`, `src/index.ts`)**: Emits `focus_in` edges (5s bounce guard), `keystroke` pulses (throttled via `presenceEventCooldownMs`, default `60_000ms`), and `human_active` relays so sibling extensions (e.g. `pi-soundings` cross-session book sync) can consume presence events without registering their own `onTerminalInput` listeners.
+
+### Fixed
+- **Removed trailing `·` from `Written at HH:MM:SS (age)` footer status (`src/causality.ts`)**: Prevents dangling trailing `·` when `pi-bearings` runs alone or alongside `gear=normal`, and prevents `· ·` double-dot collisions beside bracketed sibling status pills (`pi-soundings`).
+
 ## [0.3.5] - 2026-12-17
 
 ### Added

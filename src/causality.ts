@@ -59,7 +59,7 @@ export function formatWrittenAge(deltaMs: number): string {
 export function formatWrittenStatus(lastAssistantTs: number, nowMs: number): string {
   const clock = formatWrittenClock(lastAssistantTs, nowMs);
   const age = formatWrittenAge(nowMs - lastAssistantTs);
-  return `Written at ${clock} (${age}) ·`;
+  return `Written at ${clock} (${age})`;
 }
 
 /**

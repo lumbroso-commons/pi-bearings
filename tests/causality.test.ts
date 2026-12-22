@@ -8,7 +8,7 @@ import {
 } from "../src/causality.ts";
 
 describe("CausalityTracker & Written-at footer formatting", () => {
-  it("formats monochrome Written at HH:MM:SS (age) · for same-day and multi-day messages", () => {
+  it("formats monochrome Written at HH:MM:SS (age) cleanly without trailing separator dots", () => {
     const base = new Date(2026, 11, 15, 14, 32, 8).getTime();
     expect(formatWrittenAge(5_000)).toBe("just now");
     expect(formatWrittenAge(32_000)).toBe("32s ago");
@@ -17,7 +17,8 @@ describe("CausalityTracker & Written-at footer formatting", () => {
     expect(formatWrittenAge(26 * 60 * 60_000)).toBe("1d ago");
 
     expect(formatWrittenClock(base, base + 4 * 60_000)).toBe("14:32:08");
-    expect(formatWrittenStatus(base, base + 4 * 60_000)).toBe("Written at 14:32:08 (4m ago) ·");
+    // Regression note: trailing `·` caused `· ·` collisions or dangling dots when alone / beside other pills
+    expect(formatWrittenStatus(base, base + 4 * 60_000)).toBe("Written at 14:32:08 (4m ago)");
 
     const nextDay = new Date(2026, 11, 16, 9, 0, 0).getTime();
     expect(formatWrittenClock(base, nextDay)).toBe("Dec 15 14:32");
