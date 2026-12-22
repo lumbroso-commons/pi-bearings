@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Added
 - **Bronze gimbaled azimuth compass emblem (`pi.image` & `README.md`, `docs/assets/`)**: Added the transparent 16:9 pedestal azimuth compass & sighting arc (`docs/assets/pi-bearings-bronze-16-9.png`) as `package.json` `"pi.image"` for `pi.dev/packages/pi-bearings` and featured the cropped emblem (`docs/assets/pi-bearings-bronze-cropped.png`) at the top of `README.md`.
 - **Typed `gap` blocks (`idle | offline | unknown`) in `bearings_timelog` (`src/timelog.ts`, `src/codemode.ts`, `src/index.ts`)**: Records lightweight `pi-bearings.lifecycle` (`start` / `shutdown`) markers and emits first-class `role: "gap"` blocks (`gapKind`, `gapDurationMs`, `gapFromEntryId`, `gapToEntryId`) so models distinguish live human pauses (`idle`) from closed-process periods (`offline`) and pre-lifecycle gaps (`unknown`).
@@ -87,7 +89,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.6...v0.4.0
 [0.3.6]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.3...v0.3.4
