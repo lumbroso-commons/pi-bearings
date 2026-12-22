@@ -56,10 +56,15 @@ interface InternalEntry extends BearingsStoredContribution {
 /**
  * Passive Bearings Information Store for `pi:bearings:contribute` (`protocol: 1`).
  * Constitutional law: the capsule is a rendering; the store is the record; the capsule is never parsed back.
+ *
+ * Security / ownership note: in-process extensions share `pi.events` (last writer per `(id, key)`
+ * wins unless the contributor passes `writerToken` or `sessionId`, in which case first-seen
+ * binding rejects conflicting updates for that `id` within the session).
  */
 export class BearingsInfoStore {
   private readonly now: () => number;
   private entries = new Map<string, InternalEntry>();
+  private idBindings = new Map<string, { sessionId?: string; writerToken?: string }>();
 
   constructor(options: { now?: () => number } = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -67,6 +72,7 @@ export class BearingsInfoStore {
 
   clear(): void {
     this.entries.clear();
+    this.idBindings.clear();
   }
 
   ingest(raw: unknown, currentSessionId?: string): BearingsStoredContribution | null {
@@ -78,6 +84,32 @@ export class BearingsInfoStore {
     if (typeof candidate.timestamp !== "number" || !Number.isFinite(candidate.timestamp)) return null;
     if (candidate.sessionId && currentSessionId && candidate.sessionId !== currentSessionId) {
       return null;
+    }
+
+    const incomingWriterToken =
+      typeof candidate.writerToken === "string" && candidate.writerToken.trim()
+        ? candidate.writerToken.trim()
+        : undefined;
+    const existingBinding = this.idBindings.get(candidate.id);
+    if (existingBinding) {
+      if (
+        existingBinding.writerToken !== undefined &&
+        incomingWriterToken !== existingBinding.writerToken
+      ) {
+        return null;
+      }
+      if (
+        existingBinding.sessionId !== undefined &&
+        candidate.sessionId !== undefined &&
+        candidate.sessionId !== existingBinding.sessionId
+      ) {
+        return null;
+      }
+    } else if (candidate.sessionId !== undefined || incomingWriterToken !== undefined) {
+      this.idBindings.set(candidate.id, {
+        ...(candidate.sessionId !== undefined ? { sessionId: candidate.sessionId } : {}),
+        ...(incomingWriterToken !== undefined ? { writerToken: incomingWriterToken } : {}),
+      });
     }
 
     const storeKey = `${candidate.id}:${candidate.key}`;

@@ -3,12 +3,22 @@ import { computeCalendarRhythm, formatDurationCompact, parseDeadlineTime } from 
 import { matchTriggerFallback } from "./presence.ts";
 import type { BearingsTriggerSource, TriggerFallbackPattern } from "./types.ts";
 
+export const LIFECYCLE_ENTRY_TYPE = "pi-bearings.lifecycle" as const;
+export const DEFAULT_TIMELOG_GAP_THRESHOLD_MS = 5 * 60_000;
+
 export type TimelogOrigin = "human" | "assistant" | "tool" | "injected" | "system";
+export type TimelogGapKind = "idle" | "offline" | "unknown";
+
+export interface BearingsLifecycleEntryData {
+  kind: "start" | "shutdown";
+  reason: string;
+  ts: number;
+}
 
 export interface TimelogEntry {
   turnIndex: number;
   entryId: string;
-  role: "user" | "assistant" | "toolResult" | "custom" | "compaction";
+  role: "user" | "assistant" | "toolResult" | "custom" | "compaction" | "gap";
   origin: TimelogOrigin;
   provenance: "observed" | "restored" | "summarized";
   customType?: string;
@@ -18,6 +28,10 @@ export interface TimelogEntry {
   isoUtc: string;
   localClock: string;
   gapFromPrevMs: number | null;
+  gapKind?: TimelogGapKind;
+  gapDurationMs?: number;
+  gapFromEntryId?: string;
+  gapToEntryId?: string;
   durationMs?: number;
   toolNames?: string[];
   model?: string;
@@ -73,37 +87,102 @@ function getEntryTimestampMs(entry: SessionEntry): number | null {
 }
 
 export interface BuildTimelogOptions {
-  role?: "user" | "assistant" | "toolResult" | "custom" | "compaction";
+  role?: "user" | "assistant" | "toolResult" | "custom" | "compaction" | "gap";
   turnStart?: number;
   turnEnd?: number;
   limit?: number;
   includePreview?: boolean;
+  gapThresholdMs?: number;
   fallbackPatterns?: readonly TriggerFallbackPattern[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /**
  * Project a Pi branch into a chronological timelog of turns/entries for `codemode` inspection.
  * Uses `entryId` as stable anchor (`turnIndex` is branch-relative across `/tree` switches),
- * records per-block model attribution, surfaces explicit `compaction` boundaries, and shares
- * `matchTriggerFallback` origin typing so timelog & `humanIdleMs` stay consistent.
+ * records per-block model attribution, surfaces explicit `compaction` boundaries, emits typed
+ * `gap` blocks (`idle` vs. `offline` vs. `unknown`) from `pi-bearings.lifecycle` markers, and
+ * shares `matchTriggerFallback` origin typing so timelog & `humanIdleMs` stay consistent.
  */
 export function buildBranchTimelog(
   branchEntries: readonly SessionEntry[],
   options: BuildTimelogOptions = {},
 ): BranchTimelogResult {
+  const gapThresholdMs =
+    typeof options.gapThresholdMs === "number" && Number.isFinite(options.gapThresholdMs)
+      ? Math.max(0, options.gapThresholdMs)
+      : DEFAULT_TIMELOG_GAP_THRESHOLD_MS;
+
   const all: TimelogEntry[] = [];
   let prevTs: number | null = null;
+  let prevEntryId: string | null = null;
   let sawCompaction = false;
   let seq = 0;
 
+  let hasLiveLifecycle = false;
+  let sawOfflineBoundary = false;
+
+  const maybeEmitGap = (currTs: number, currEntryId: string): void => {
+    if (prevTs === null || prevEntryId === null) {
+      sawOfflineBoundary = false;
+      return;
+    }
+    const deltaMs = Math.max(0, currTs - prevTs);
+    if (gapThresholdMs > 0 && deltaMs >= gapThresholdMs) {
+      const gapKind: TimelogGapKind = sawOfflineBoundary
+        ? "offline"
+        : hasLiveLifecycle
+          ? "idle"
+          : "unknown";
+      seq += 1;
+      all.push({
+        turnIndex: seq,
+        entryId: `gap:${prevEntryId}->${currEntryId}`,
+        role: "gap",
+        origin: "system",
+        provenance: gapKind === "idle" ? "observed" : "restored",
+        timestampMs: prevTs,
+        isoUtc: new Date(prevTs).toISOString(),
+        localClock: formatLocalClock(prevTs),
+        gapFromPrevMs: deltaMs,
+        gapKind,
+        gapDurationMs: deltaMs,
+        gapFromEntryId: prevEntryId,
+        gapToEntryId: currEntryId,
+      });
+    }
+    sawOfflineBoundary = false;
+  };
+
   for (const entry of branchEntries) {
+    if (entry.type === "custom" && entry.customType === LIFECYCLE_ENTRY_TYPE && isRecord(entry.data)) {
+      const lc = entry.data as Partial<BearingsLifecycleEntryData>;
+      if (lc.kind === "shutdown") {
+        if (lc.reason !== "reload") {
+          sawOfflineBoundary = true;
+          hasLiveLifecycle = false;
+        }
+      } else if (lc.kind === "start") {
+        if (lc.reason === "resume" || lc.reason === "fork" || lc.reason === "new" || (lc.reason === "startup" && prevTs !== null)) {
+          sawOfflineBoundary = true;
+        }
+        hasLiveLifecycle = true;
+      }
+      continue;
+    }
+
     if (entry.type === "compaction") {
       sawCompaction = true;
       const ts = getEntryTimestampMs(entry);
       if (ts !== null) {
+        maybeEmitGap(ts, entry.id);
         seq += 1;
         const gapFromPrevMs = prevTs !== null ? Math.max(0, ts - prevTs) : null;
         prevTs = ts;
+        prevEntryId = entry.id;
         all.push({
           turnIndex: seq,
           entryId: entry.id,
@@ -196,9 +275,11 @@ export function buildBranchTimelog(
       }
     }
 
+    maybeEmitGap(ts, entry.id);
     seq += 1;
     const gapFromPrevMs = prevTs !== null ? Math.max(0, ts - prevTs) : null;
     prevTs = ts;
+    prevEntryId = entry.id;
 
     all.push({
       turnIndex: seq,

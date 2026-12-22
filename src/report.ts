@@ -1,3 +1,4 @@
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { execFile as nodeExecFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -106,8 +107,71 @@ export interface CollectFeedbackInput {
     serviceTier?: string;
     triggerSource: BearingsTriggerSource;
     turnCount: number;
+    experienceWindow?: {
+      fromEntry?: string;
+      toEntry?: string;
+      modelsInWindow?: string[];
+      mixedModels?: boolean;
+    };
   };
   nowMs?: number;
+}
+
+/**
+ * Compute redacted `experienceWindow` provenance across a session branch
+ * (entry ids + distinct assistant models observed in window; zero prompt/sessionId data).
+ */
+export function buildExperienceWindow(
+  branchEntries: readonly SessionEntry[],
+  options?: { fromEntry?: string; toEntry?: string },
+): {
+  fromEntry?: string;
+  toEntry?: string;
+  modelsInWindow?: string[];
+  mixedModels?: boolean;
+} | undefined {
+  if (!Array.isArray(branchEntries) || branchEntries.length === 0) return undefined;
+
+  let startIdx = 0;
+  if (options?.fromEntry) {
+    const foundStart = branchEntries.findIndex((e) => e.id === options.fromEntry);
+    if (foundStart >= 0) startIdx = foundStart;
+  }
+
+  let endIdx = branchEntries.length - 1;
+  if (options?.toEntry) {
+    const foundEnd = branchEntries.findIndex((e) => e.id === options.toEntry);
+    if (foundEnd >= startIdx) endIdx = foundEnd;
+  }
+
+  const slice = branchEntries.slice(startIdx, endIdx + 1);
+  if (slice.length === 0) return undefined;
+
+  const fromId = slice[0]!.id;
+  const toId = slice[slice.length - 1]!.id;
+  const models: string[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of slice) {
+    if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+    const msg = entry.message as unknown as { provider?: unknown; model?: unknown };
+    if (typeof msg.model === "string" && msg.model.trim()) {
+      const ref =
+        typeof msg.provider === "string" && msg.provider.trim()
+          ? `${msg.provider.trim()}/${msg.model.trim()}`
+          : msg.model.trim();
+      if (!seen.has(ref)) {
+        seen.add(ref);
+        models.push(sanitizeReportText(ref));
+      }
+    }
+  }
+
+  return {
+    ...(fromId ? { fromEntry: fromId } : {}),
+    ...(toId ? { toEntry: toId } : {}),
+    ...(models.length > 0 ? { modelsInWindow: models, mixedModels: models.length > 1 } : {}),
+  };
 }
 
 function clampField(text: string, maxChars: number): string {
@@ -148,6 +212,9 @@ export function collectFeedbackBundle(input: CollectFeedbackInput): BearingsFeed
         : {}),
       triggerSource: input.harnessTelemetry.triggerSource,
       turnCount: input.harnessTelemetry.turnCount,
+      ...(input.harnessTelemetry.experienceWindow
+        ? { experienceWindow: input.harnessTelemetry.experienceWindow }
+        : {}),
     },
     proposal: {
       kind: input.proposal.kind,
@@ -178,6 +245,15 @@ export function formatFeedbackMarkdown(
     `- **Schema**: \`${report.schema}\` (template v${report.templateVersion}) · **Source**: \`${report.source}\``,
     `- **Model**: \`${ht.provider}/${ht.modelId}\`${ht.thinkingLevel ? ` · thinking: \`${ht.thinkingLevel}\`` : ""}${ht.serviceTier ? ` · tier: \`${ht.serviceTier}\`` : ""}`,
     `- **Turn Context**: \`trigger=${ht.triggerSource}\` · \`turnCount=${ht.turnCount}\` · \`${report.generatedAt}\``,
+    ...(ht.experienceWindow
+      ? [
+          `- **Experience Window**: \`${ht.experienceWindow.fromEntry ?? "?"}..${ht.experienceWindow.toEntry ?? "?"}\`${
+            ht.experienceWindow.modelsInWindow && ht.experienceWindow.modelsInWindow.length > 0
+              ? ` · models: \`${ht.experienceWindow.modelsInWindow.join(", ")}\`${ht.experienceWindow.mixedModels ? " (mixed-model window)" : ""}`
+              : ""
+          }`,
+        ]
+      : []),
     `- **Runtime**: \`pi-bearings ${ht.piBearingsVersion}\` · \`pi ${ht.piVersion}\` · \`node ${ht.nodeVersion}\` · \`${ht.platform}/${ht.arch}\``,
     "",
     `### Model-Authored Epistemic Proposal (Unverified Text · Author: \`${p.author}\`)`,

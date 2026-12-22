@@ -6,10 +6,12 @@ import { parse as parseYaml } from "yaml";
 import {
   BEARINGS_FEEDBACK_KINDS,
   BEARINGS_REPORT_SCHEMA,
+  buildExperienceWindow,
   buildFeedbackIssueUrl,
   collectFeedbackBundle,
   executeFeedbackReport,
   findFeedbackReportById,
+  formatFeedbackMarkdown,
   listFeedbackSpool,
   sanitizeReportText,
 } from "../src/index.ts";
@@ -315,5 +317,58 @@ describe("Model-Voice MX Feedback Pipeline (pi-bearings-report/v1)", () => {
     });
     expect(capped.ok).toBe(false);
     if (!capped.ok) expect(capped.code).toBe("rate_limited_24h");
+  });
+
+  it("captures mixed-model experienceWindow provenance without leaking sessionId or prompt text", () => {
+    const t0 = Date.parse("2026-12-22T08:00:00Z");
+    const branch = [
+      {
+        type: "message",
+        id: "e100",
+        parentId: null,
+        timestamp: new Date(t0).toISOString(),
+        message: { role: "assistant", provider: "google-ai-ultra", model: "gemini-4-hydrogen", content: [], timestamp: t0 },
+      },
+      {
+        type: "message",
+        id: "e101",
+        parentId: "e100",
+        timestamp: new Date(t0 + 5_000).toISOString(),
+        message: { role: "assistant", provider: "anthropic", model: "claude-opus-5.5", content: [], timestamp: t0 + 5_000 },
+      },
+    ] as any;
+
+    const win = buildExperienceWindow(branch);
+    expect(win).toEqual({
+      fromEntry: "e100",
+      toEntry: "e101",
+      modelsInWindow: ["google-ai-ultra/gemini-4-hydrogen", "anthropic/claude-opus-5.5"],
+      mixedModels: true,
+    });
+
+    const bundle = collectFeedbackBundle({
+      source: "model_autonomous",
+      proposal: {
+        kind: "sensor_blind_spot",
+        title: "Mixed model window test",
+        observedFriction: "Model switched mid-session.",
+        epistemicWhy: "Marks mixed-model specimen cleanly.",
+        alternativesConsidered: "None.",
+        falsifierOrRisk: "Extra 80 bytes.",
+        author: "google-ai-ultra/gemini-4-hydrogen",
+      },
+      harnessTelemetry: {
+        piBearingsVersion: "0.3.6",
+        piVersion: "1.10.0",
+        provider: "google-ai-ultra",
+        modelId: "gemini-4-hydrogen",
+        triggerSource: "human_interactive",
+        turnCount: 5,
+        ...(win ? { experienceWindow: win } : {}),
+      },
+    });
+    const md = formatFeedbackMarkdown(bundle);
+    expect(md).toContain("Experience Window**: `e100..e101`");
+    expect(md).toContain("(mixed-model window)");
   });
 });

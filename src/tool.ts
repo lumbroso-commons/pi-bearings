@@ -181,6 +181,18 @@ export const ReportBearingsFeedbackParamsSchema = Type.Object({
     maxLength: MAX_AUTHOR_CHARS,
     description: "Explicit model/seat identifier signing the proposal (required, no default).",
   }),
+  fromEntry: Type.Optional(
+    Type.String({
+      maxLength: 64,
+      description: "Optional starting branch entryId defining the experienceWindow.",
+    }),
+  ),
+  toEntry: Type.Optional(
+    Type.String({
+      maxLength: 64,
+      description: "Optional ending branch entryId defining the experienceWindow.",
+    }),
+  ),
 });
 
 export type ReportBearingsFeedbackInput = Static<typeof ReportBearingsFeedbackParamsSchema>;
@@ -197,6 +209,8 @@ export function registerReportBearingsFeedbackTool(
         alternativesConsidered: string;
         falsifierOrRisk: string;
         author: string;
+        fromEntry?: string;
+        toEntry?: string;
       },
       ctx: ExtensionContext,
     ) => Promise<FeedbackSubmissionOutcome>;
@@ -231,6 +245,8 @@ export function registerReportBearingsFeedbackTool(
           alternativesConsidered: params.alternativesConsidered,
           falsifierOrRisk: params.falsifierOrRisk,
           author: params.author,
+          ...(params.fromEntry !== undefined ? { fromEntry: params.fromEntry } : {}),
+          ...(params.toEntry !== undefined ? { toEntry: params.toEntry } : {}),
         },
         ctx,
       );

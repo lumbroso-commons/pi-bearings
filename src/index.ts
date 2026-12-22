@@ -43,6 +43,7 @@ import {
   matchTriggerFallback,
 } from "./presence.ts";
 import {
+  buildExperienceWindow,
   buildFeedbackIssueUrl,
   executeFeedbackReport,
   findFeedbackReportById,
@@ -55,6 +56,12 @@ import {
   type ReportExecFile,
 } from "./report.ts";
 import { BearingsInfoStore } from "./store.ts";
+import {
+  LIFECYCLE_ENTRY_TYPE,
+  buildBranchTimelog,
+  executeTimeCalcBatch,
+  type BearingsLifecycleEntryData,
+} from "./timelog.ts";
 import {
   registerReportBearingsFeedbackTool,
   registerSetBearingsTool,
@@ -172,12 +179,16 @@ export {
   sanitizeContributionSummary,
 } from "./store.ts";
 export {
+  DEFAULT_TIMELOG_GAP_THRESHOLD_MS,
+  LIFECYCLE_ENTRY_TYPE,
   buildBranchTimelog,
   executeTimeCalcBatch,
+  type BearingsLifecycleEntryData,
   type BranchTimelogResult,
   type BuildTimelogOptions,
   type TimeCalcOp,
   type TimelogEntry,
+  type TimelogGapKind,
   type TimelogOrigin,
 } from "./timelog.ts";
 export {
@@ -197,6 +208,7 @@ export {
   MAX_GITHUB_URL_LENGTH,
   MX_FEATURE_TEMPLATE,
   balanceMarkdownCodeFences,
+  buildExperienceWindow,
   buildFeedbackIssueUrl,
   checkOpenGitHubDuplicateBestEffort,
   collectFeedbackBundle,
@@ -866,10 +878,16 @@ export default function piBearingsExtension(
     });
 
     registerReportBearingsFeedbackTool(pi, {
-      submitAutonomousFeedback: async (proposal, ctx) => {
+      submitAutonomousFeedback: async (proposalWithWindow, ctx) => {
+        const { fromEntry, toEntry, ...proposal } = proposalWithWindow;
         const tierLabel = serviceTier
           ? `${serviceTier.displayLabel ?? serviceTier.requestedTier}${serviceTier.baselineTier ? ` (baseline=${serviceTier.baselineTier})` : ""}`
           : undefined;
+        const branch = ctx.sessionManager.getBranch();
+        const experienceWindow = buildExperienceWindow(branch, {
+          ...(fromEntry !== undefined ? { fromEntry } : {}),
+          ...(toEntry !== undefined ? { toEntry } : {}),
+        });
 
         return executeFeedbackReport({
           source: "model_autonomous",
@@ -883,6 +901,7 @@ export default function piBearingsExtension(
             ...(tierLabel ? { serviceTier: tierLabel } : {}),
             triggerSource: lastTriggerSource,
             turnCount: agentTurnCount,
+            ...(experienceWindow ? { experienceWindow } : {}),
           },
           allowAutonomousFeedbackReports: config.allowAutonomousFeedbackReports,
           maxPer24h: config.autonomousFeedbackMaxPer24h,
@@ -983,7 +1002,12 @@ export default function piBearingsExtension(
 
   // --- Pi lifecycle hooks ---
 
-  pi.on("session_start", async (_event, ctx) => {
+  pi.on("session_start", async (event, ctx) => {
+    pi.appendEntry<BearingsLifecycleEntryData>(LIFECYCLE_ENTRY_TYPE, {
+      kind: "start",
+      reason: event.reason,
+      ts: now(),
+    });
     refreshFromSession(ctx);
     await presence.sampleTmuxAttachment(pi.exec.bind(pi), env, true);
     const sessionId = ctx.sessionManager.getSessionId();
@@ -1010,7 +1034,14 @@ export default function piBearingsExtension(
     });
   });
 
-  pi.on("session_shutdown", async () => {
+  pi.on("session_shutdown", async (event, ctx) => {
+    if (ctx?.sessionManager?.getEntries?.().some((e) => e.type === "message")) {
+      pi.appendEntry<BearingsLifecycleEntryData>(LIFECYCLE_ENTRY_TYPE, {
+        kind: "shutdown",
+        reason: event.reason,
+        ts: now(),
+      });
+    }
     stopFooterTimer();
     if (unsubTerminalInput) {
       unsubTerminalInput();

@@ -128,6 +128,8 @@ export interface BearingsContribution {
   details?: Record<string, unknown>;
   /** Optional staleness horizon in ms; absent = session-scoped. */
   ttlMs?: number;
+  /** Optional first-seen emitter token binding this `id` within the session. */
+  writerToken?: string;
   sessionId?: string;
   /** Unix epoch milliseconds. */
   timestamp: number;
@@ -351,6 +353,12 @@ export interface BearingsFeedbackReport {
     serviceTier?: string;
     triggerSource: BearingsTriggerSource;
     turnCount: number;
+    experienceWindow?: {
+      fromEntry?: string;
+      toEntry?: string;
+      modelsInWindow?: string[];
+      mixedModels?: boolean;
+    };
   };
   proposal: BearingsFeedbackProposal;
 }

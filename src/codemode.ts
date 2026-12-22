@@ -62,11 +62,18 @@ export const TimelogParamsSchema = Type.Object({
       Type.Literal("toolResult"),
       Type.Literal("custom"),
       Type.Literal("compaction"),
+      Type.Literal("gap"),
     ]),
   ),
   turnStart: Type.Optional(Type.Number({ minimum: 1 })),
   turnEnd: Type.Optional(Type.Number({ minimum: 1 })),
   limit: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
+  gapThresholdMs: Type.Optional(
+    Type.Number({
+      minimum: 0,
+      description: "Minimum ms between entries to emit a typed gap block (default 300000 = 5m; 0 disables).",
+    }),
+  ),
   includePreview: Type.Optional(
     Type.Boolean({ description: "Include compact 120-char text preview per entry (default false)." }),
   ),
@@ -142,6 +149,7 @@ export function registerBearingsCodemodeTools(
         ...(params.turnStart !== undefined ? { turnStart: params.turnStart } : {}),
         ...(params.turnEnd !== undefined ? { turnEnd: params.turnEnd } : {}),
         ...(params.limit !== undefined ? { limit: params.limit } : {}),
+        ...(params.gapThresholdMs !== undefined ? { gapThresholdMs: params.gapThresholdMs } : {}),
         ...(params.includePreview !== undefined ? { includePreview: params.includePreview } : {}),
         fallbackPatterns: deps.getFallbackPatterns(),
       });

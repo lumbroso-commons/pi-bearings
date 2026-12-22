@@ -168,8 +168,8 @@ Sounds good exactly as recommended: Option A with Riddle & Graphite's refinement
 *Logged from `docs/inbox/2026-12-16-2019-naturalist-to-azimuth-variation-consult-answered-the-dialect-registry-is-the-overfit-the-gaps-need-types-and-resist-the-taxonomy.md` (deterministic `id.key` store sort, `timelog` `compaction` boundary + `origin` + `provenance`, and `README` solo-user framing already folded into `v0.3.2`):*
 
 - [x] **Remove hardcoded wake/founding fallback regexes out of `DEFAULT_FALLBACK_PATTERNS`** (`src/presence.ts`) into estate-local `~/.pi/agent/bearings.json` `triggerPatterns` (completed in `v0.3.2`; `pneumatic` can also emit structured `pi:bearings:trigger` claims directly).
-- [ ] **Typed `gap` blocks (`idle | offline | unknown`) in `bearings_timelog`** (`src/timelog.ts`) and optional `experienceWindow: { fromEntry, toEntry }` in `pi-bearings-report/v1` (`src/report.ts`) so reports spanning mid-session model swaps or process restarts preserve full provenance.
-- [ ] **First-seen `id` binding note / session guard** in `BearingsInfoStore` (`src/store.ts`) so one contributor `id` cannot be overwritten by a different emitter in the same session.
+- [x] **Typed `gap` blocks (`idle | offline | unknown`) in `bearings_timelog`** (`src/timelog.ts`, `pi-bearings.lifecycle`) and optional `experienceWindow: { fromEntry, toEntry }` in `pi-bearings-report/v1` (`src/report.ts`) so reports spanning mid-session model swaps or process restarts preserve full provenance.
+- [x] **First-seen `id` binding note / session guard** in `BearingsInfoStore` (`src/store.ts`, `writerToken` + `sessionId`) so one contributor `id` cannot be overwritten by a different emitter in the same session.
 
 ---
 

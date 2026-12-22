@@ -113,4 +113,44 @@ describe("BearingsInfoStore (pi:bearings:contribute)", () => {
       "zeta-ext.z=last",
     ]);
   });
+
+  it("binds contributor id to first-seen writerToken/sessionId within a session", () => {
+    const store = new BearingsInfoStore({ now: () => 6_000_000 });
+
+    const first = store.ingest({
+      protocol: 1,
+      id: "pi-tribune",
+      key: "verdicts",
+      summary: "real",
+      writerToken: "tribune-secret-1",
+      sessionId: "sess-1",
+      timestamp: 6_000_000,
+    });
+    expect(first).not.toBeNull();
+
+    // Conflicting writerToken cannot hijack `pi-tribune`
+    expect(
+      store.ingest({
+        protocol: 1,
+        id: "pi-tribune",
+        key: "verdicts",
+        summary: "spoofed",
+        writerToken: "other-writer",
+        sessionId: "sess-1",
+        timestamp: 6_000_100,
+      }),
+    ).toBeNull();
+
+    // Same writerToken updates cleanly
+    const updated = store.ingest({
+      protocol: 1,
+      id: "pi-tribune",
+      key: "verdicts",
+      summary: "updated",
+      writerToken: "tribune-secret-1",
+      sessionId: "sess-1",
+      timestamp: 6_000_200,
+    });
+    expect(updated?.sanitizedSummary).toBe("updated");
+  });
 });

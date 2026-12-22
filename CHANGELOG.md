@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Typed `gap` blocks (`idle | offline | unknown`) in `bearings_timelog` (`src/timelog.ts`, `src/codemode.ts`, `src/index.ts`)**: Records lightweight `pi-bearings.lifecycle` (`start` / `shutdown`) markers and emits first-class `role: "gap"` blocks (`gapKind`, `gapDurationMs`, `gapFromEntryId`, `gapToEntryId`) so models distinguish live human pauses (`idle`) from closed-process periods (`offline`) and pre-lifecycle gaps (`unknown`).
+- **Mixed-model `experienceWindow` provenance in `pi-bearings-report/v1` (`src/report.ts`, `src/tool.ts`)**: Captures redacted `{ fromEntry, toEntry, modelsInWindow, mixedModels }` across the branch without leaking `sessionId` or prompts.
+- **First-seen contributor `id` binding in `BearingsInfoStore` (`src/store.ts`)**: Supports optional `writerToken` / `sessionId` binding so one contributor `id` cannot be overwritten by a conflicting emitter in the same session.
+
 ## [0.3.6] - 2026-12-22
 
 ### Added

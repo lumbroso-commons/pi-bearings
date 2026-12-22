@@ -123,6 +123,93 @@ describe("Branch Timelog & Bulk Temporal Calculator", () => {
     });
   });
 
+  it("emits typed gap blocks distinguishing live idle vs. offline shutdown/resume vs. unknown unmonitored gaps", () => {
+    const t0 = new Date(2026, 11, 20, 10, 0, 0).getTime();
+    const entries: SessionEntry[] = [
+      // Legacy / unmonitored gap before any lifecycle marker -> unknown
+      {
+        type: "message",
+        id: "m1",
+        parentId: null,
+        timestamp: new Date(t0).toISOString(),
+        message: { role: "user", content: [{ type: "text", text: "first" }], timestamp: t0 } as never,
+      },
+      {
+        type: "message",
+        id: "m2",
+        parentId: "m1",
+        timestamp: new Date(t0 + 10 * 60_000).toISOString(),
+        message: { role: "assistant", content: [], timestamp: t0 + 10 * 60_000 } as never,
+      },
+      // Lifecycle start -> 10m live idle gap -> idle
+      {
+        type: "custom",
+        id: "lc1",
+        parentId: "m2",
+        timestamp: new Date(t0 + 10 * 60_000).toISOString(),
+        customType: "pi-bearings.lifecycle",
+        data: { kind: "start", reason: "reload", ts: t0 + 10 * 60_000 },
+      } as never,
+      {
+        type: "message",
+        id: "m3",
+        parentId: "lc1",
+        timestamp: new Date(t0 + 20 * 60_000).toISOString(),
+        message: { role: "user", content: [{ type: "text", text: "after live pause" }], timestamp: t0 + 20 * 60_000 } as never,
+      },
+      // Shutdown + 4h later resume -> offline
+      {
+        type: "custom",
+        id: "lc2",
+        parentId: "m3",
+        timestamp: new Date(t0 + 21 * 60_000).toISOString(),
+        customType: "pi-bearings.lifecycle",
+        data: { kind: "shutdown", reason: "quit", ts: t0 + 21 * 60_000 },
+      } as never,
+      {
+        type: "custom",
+        id: "lc3",
+        parentId: "lc2",
+        timestamp: new Date(t0 + 261 * 60_000).toISOString(),
+        customType: "pi-bearings.lifecycle",
+        data: { kind: "start", reason: "resume", ts: t0 + 261 * 60_000 },
+      } as never,
+      {
+        type: "message",
+        id: "m4",
+        parentId: "lc3",
+        timestamp: new Date(t0 + 261 * 60_000).toISOString(),
+        message: { role: "user", content: [{ type: "text", text: "resumed" }], timestamp: t0 + 261 * 60_000 } as never,
+      },
+    ];
+
+    const gaps = buildBranchTimelog(entries, { role: "gap", gapThresholdMs: 5 * 60_000 });
+    expect(gaps.entries).toHaveLength(3);
+    expect(gaps.entries[0]).toMatchObject({
+      role: "gap",
+      gapKind: "unknown",
+      gapFromEntryId: "m1",
+      gapToEntryId: "m2",
+      gapDurationMs: 10 * 60_000,
+    });
+    expect(gaps.entries[1]).toMatchObject({
+      role: "gap",
+      gapKind: "idle",
+      provenance: "observed",
+      gapFromEntryId: "m2",
+      gapToEntryId: "m3",
+      gapDurationMs: 10 * 60_000,
+    });
+    expect(gaps.entries[2]).toMatchObject({
+      role: "gap",
+      gapKind: "offline",
+      provenance: "restored",
+      gapFromEntryId: "m3",
+      gapToEntryId: "m4",
+      gapDurationMs: 241 * 60_000,
+    });
+  });
+
   it("executes batch temporal math deterministically across ops", () => {
     const now = Date.parse("2026-12-16T15:00:00.000Z");
     const results = executeTimeCalcBatch(
