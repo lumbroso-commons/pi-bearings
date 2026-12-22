@@ -1,5 +1,9 @@
 # pi-bearings
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/lumbroso-commons/pi-bearings/main/docs/assets/pi-bearings-bronze-cropped.png" alt="pi-bearings bronze gimbaled azimuth compass and sighting arc on an octagonal pedestal with meridian plum dial" width="220" />
+</p>
+
 > **The transcript is timeless. The turn never is.**
 
 Situational bearings for the [Pi coding agent](https://pi.dev): who triggered the turn, whether a human is present, true idle time, shared deadlines, and bidirectional stream causality — delivered through prompt-cache-safe append-only capsules and a zero-dependency `pi:bearings:turn` (`protocol: 1`) event bus.

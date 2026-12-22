@@ -30,11 +30,14 @@
     ],
     "skills": [
       "./skills"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/lumbroso-commons/pi-bearings/main/docs/assets/pi-bearings-bronze-16-9.png"
   },
   "files": [
     "src",
     "skills",
+    "docs/assets/pi-bearings-bronze-16-9.png",
+    "docs/assets/pi-bearings-bronze-cropped.png",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

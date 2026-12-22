@@ -679,6 +679,8 @@ describe("pi-bearings extension end-to-end", () => {
         : (parsed as Record<string, PackEntry>)[pkg.name];
     const filePaths = entry?.files?.map((f) => f.path) ?? [];
     expect(filePaths).toContain("skills/bearings-agency/SKILL.md");
+    expect(filePaths).toContain("docs/assets/pi-bearings-bronze-16-9.png");
+    expect(filePaths).toContain("docs/assets/pi-bearings-bronze-cropped.png");
   });
 
   it("MX-20261217-193852-44C535: surfaces intervening_non_human and draft_started=before_prev_turn without false positives on abandoned drafts", async () => {
