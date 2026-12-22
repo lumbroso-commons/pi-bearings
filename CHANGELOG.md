@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-22
+
 ### Added
 - **Throttled `pi:bearings:human-presence` (`protocol: 1`) bus event (`src/types.ts`, `src/config.ts`, `src/index.ts`)**: Emits `focus_in` edges (5s bounce guard), `keystroke` pulses (throttled via `presenceEventCooldownMs`, default `60_000ms`), and `human_active` relays so sibling extensions (e.g. `pi-soundings` cross-session book sync) can consume presence events without registering their own `onTerminalInput` listeners.
 
@@ -79,7 +81,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.2...v0.3.3
