@@ -69,6 +69,7 @@ import {
   type SetBearingsStateView,
 } from "./tool.ts";
 import {
+  BEARINGS_CAPABILITIES,
   BEARINGS_PROTOCOL_VERSION,
   BEARINGS_VERSION,
   type BearingsAtomId,
@@ -89,6 +90,7 @@ import {
 
 export {
   BEARINGS_ATOM_IDS,
+  BEARINGS_CAPABILITIES,
   BEARINGS_FEEDBACK_KINDS,
   BEARINGS_PROTOCOL_VERSION,
   BEARINGS_REPORT_SCHEMA,
@@ -99,6 +101,7 @@ export {
   type BearingsCacheWarmth,
   type BearingsContribution,
   type BearingsContributionCadence,
+  type BearingsContributionVisibility,
   type BearingsDeadline,
   type BearingsFeedbackKind,
   type BearingsFeedbackProposal,
@@ -806,6 +809,7 @@ export default function piBearingsExtension(
     return {
       protocol: BEARINGS_PROTOCOL_VERSION,
       source: "pi-bearings",
+      capabilities: [...BEARINGS_CAPABILITIES],
       ...(sessionId ? { sessionId } : {}),
       triggerSource: snapshot.triggerSource,
       ...(snapshot.triggerSender ? { triggerSender: snapshot.triggerSender } : {}),
@@ -1020,6 +1024,7 @@ export default function piBearingsExtension(
     pi.events?.emit?.("pi:bearings:providers:query", {
       protocol: 1,
       requester: "pi-bearings",
+      capabilities: [...BEARINGS_CAPABILITIES],
       ...(sessionId ? { sessionId } : {}),
     });
   });
@@ -1030,6 +1035,7 @@ export default function piBearingsExtension(
     pi.events?.emit?.("pi:bearings:providers:query", {
       protocol: 1,
       requester: "pi-bearings",
+      capabilities: [...BEARINGS_CAPABILITIES],
       ...(sessionId ? { sessionId } : {}),
     });
   });
@@ -1391,6 +1397,7 @@ export default function piBearingsExtension(
             formatBearingsDoctorReport({
               version: BEARINGS_VERSION,
               snapshot,
+              humanContributions: store.getHumanOnlyEntries(nowMs),
               loadedConfigPaths: config.loadedPaths,
               lockModelOverrides,
               typingIndicator,

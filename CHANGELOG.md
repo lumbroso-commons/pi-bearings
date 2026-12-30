@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Human-only plugin store tier (`visibility?: "all" | "human"`) & capability handshake (`ADR-0004`, `src/store.ts`, `src/types.ts`, `src/capsule.ts`, `src/index.ts`)**:
+  - Adds `visibility: "human"` to `pi:bearings:contribute` with structural map separation inside `BearingsInfoStore` (`publicEntries` vs. `humanOnlyEntries`), guaranteeing `"human"` entries render exclusively in `/bearings doctor` (`store_plugins_human:`) and never enter `[bearings: ...]` capsules, `codemode` `bearings_telemetry()`, or persisted `CustomMessageEntry.details` (`$PI_SESSION_FILE`).
+  - Advertises `capabilities: ["visibility-human"]` on both `pi:bearings:turn` (including `pi:bearings:query` replies) and `pi:bearings:providers:query` for load-order-independent discovery.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

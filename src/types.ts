@@ -5,6 +5,7 @@
 
 export const BEARINGS_PROTOCOL_VERSION = 1 as const;
 export const BEARINGS_VERSION = "0.4.0" as const;
+export const BEARINGS_CAPABILITIES = ["visibility-human"] as const;
 export const BEARINGS_REPORT_SCHEMA = "pi-bearings-report/v1" as const;
 export const BEARINGS_REPORT_TEMPLATE_VERSION = "1" as const;
 
@@ -107,6 +108,7 @@ export interface BearingsHumanPresenceEvent {
 }
 
 export type BearingsContributionCadence = "on_change" | "when_non_empty" | "store_only";
+export type BearingsContributionVisibility = "all" | "human";
 
 /**
  * External extension contribution to the Bearings Information Store (`pi:bearings:contribute`, `protocol: 1`).
@@ -120,11 +122,13 @@ export interface BearingsContribution {
   key: string;
   /** Lifecycle discriminant (`"set"` sets/updates; `"clear"` retracts from capsules while preserving store details). */
   kind?: "set" | "clear";
+  /** Visibility scope: `"all"` (default) or `"human"` (`/bearings doctor` only; unreachable from Worker/JSONL/codemode). */
+  visibility?: BearingsContributionVisibility;
   /** Compact single-line value (`<= 64` chars at capsule render; full sanitized string kept in store). */
   summary?: string | null;
   /** Capsule emission cadence when opted in via `externalSignals`. Default `"on_change"`. */
   cadence?: BearingsContributionCadence;
-  /** Structured telemetry exposed in `/bearings doctor` and `codemode` `bearings_telemetry` (0 prompt tokens). */
+  /** Structured telemetry exposed in `/bearings doctor` and (when `visibility !== "human"`) `codemode` `bearings_telemetry`. */
   details?: Record<string, unknown>;
   /** Optional staleness horizon in ms; absent = session-scoped. */
   ttlMs?: number;
@@ -139,6 +143,7 @@ export interface BearingsStoredContribution {
   id: string;
   key: string;
   kind: "set" | "clear";
+  visibility: BearingsContributionVisibility;
   fullSummary: string;
   sanitizedSummary: string;
   renderedSummary: string;
@@ -155,6 +160,7 @@ export interface BearingsStoredContribution {
 export interface BearingsTurnEvent {
   protocol: 1;
   source: "pi-bearings";
+  capabilities?: readonly string[];
   sessionId?: string;
   triggerSource: BearingsTriggerSource;
   triggerSender?: string;

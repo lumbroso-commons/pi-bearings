@@ -144,8 +144,24 @@ describe("Capsules & Regime Transitions", () => {
     expect(capsule).toContain("screen,ssh");
 
     const doctor = formatBearingsDoctorReport({
-      version: "0.3.0",
+      version: "0.4.0",
       snapshot: coldSnap,
+      humanContributions: [
+        {
+          id: "pi-tribune",
+          key: "sealed",
+          kind: "set",
+          visibility: "human",
+          fullSummary: "wouldFlipIf=secret",
+          sanitizedSummary: "wouldFlipIf=secret",
+          renderedSummary: "wouldFlipIf=secret",
+          truncated: false,
+          cadence: "store_only",
+          timestamp: 1000,
+          updatedAt: 1000,
+          expired: false,
+        },
+      ],
       loadedConfigPaths: ["/home/u/.pi/agent/bearings.json"],
       lockModelOverrides: false,
       typingIndicator: true,
@@ -157,11 +173,12 @@ describe("Capsules & Regime Transitions", () => {
       allowAutonomousFeedbackReports: false,
       lastModelReason: "pairing sprint",
     });
-    expect(doctor).toContain("[pi-bearings v0.3.0] doctor");
+    expect(doctor).toContain("[pi-bearings v0.4.0] doctor");
     expect(doctor).toContain("model_overrides=unlocked");
     expect(doctor).toContain("mux=screen · ssh=true");
     expect(doctor).toContain("editor_draft=27ch");
     expect(doctor).toContain("cache: warmth=cold (ttl=300s)");
+    expect(doctor).toContain("store_plugins_human: pi-tribune.sealed=wouldFlipIf=secret");
     expect(/[\u{1F300}-\u{1FAFF}]/u.test(doctor)).toBe(false);
 
     // Custom capsuleAtoms allowlist projects selected provenance & external atoms cleanly

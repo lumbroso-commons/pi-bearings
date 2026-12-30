@@ -153,4 +153,53 @@ describe("BearingsInfoStore (pi:bearings:contribute)", () => {
     });
     expect(updated?.sanitizedSummary).toBe("updated");
   });
+
+  it("isolates visibility:'human' entries from getAllEntries, capsules, and regime signatures, and fails closed on invalid visibility", () => {
+    const store = new BearingsInfoStore({ now: () => 7_000_000 });
+
+    // Unrecognized visibility strings MUST fail closed (rejected), never default to "all"
+    expect(
+      store.ingest({
+        protocol: 1,
+        id: "pi-tribune",
+        key: "bad",
+        visibility: "private" as any,
+        summary: "secret",
+        timestamp: 7_000_000,
+      }),
+    ).toBeNull();
+
+    // Public ("all") and sealed ("human") entries can even share id without leaking across tiers
+    store.ingest({
+      protocol: 1,
+      id: "pi-tribune",
+      key: "magistrate",
+      visibility: "all",
+      summary: "allow=5",
+      timestamp: 7_000_000,
+    });
+    store.ingest({
+      protocol: 1,
+      id: "pi-tribune",
+      key: "sealed",
+      visibility: "human",
+      summary: "wouldFlipIf=secret_fact",
+      details: { probes: ["path_stat"] },
+      timestamp: 7_000_100,
+    });
+
+    expect(store.getAllEntries(7_000_100).map((e) => e.key)).toEqual(["magistrate"]);
+    expect(store.getCapsuleSegments(true, 7_000_100)).toEqual(["pi-tribune.magistrate=allow=5"]);
+    expect(store.getRegimeSignature(true, 7_000_100)).toBe("pi-tribune.magistrate=allow=5");
+
+    const human = store.getHumanOnlyEntries(7_000_100);
+    expect(human).toHaveLength(1);
+    expect(human[0]).toMatchObject({
+      id: "pi-tribune",
+      key: "sealed",
+      visibility: "human",
+      sanitizedSummary: "wouldFlipIf=secret_fact",
+      details: { probes: ["path_stat"] },
+    });
+  });
 });

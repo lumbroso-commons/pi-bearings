@@ -9,6 +9,7 @@ import {
   DEFAULT_CAPSULE_ATOMS,
   type BearingsAtomId,
   type BearingsSnapshot,
+  type BearingsStoredContribution,
   type CapsuleRegimeKey,
   type PiServiceTierStateSnapshot,
   type SlowToolRecord,
@@ -357,6 +358,7 @@ export function formatBearingsStatusReport(version: string, snapshot: BearingsSn
 export interface BearingsDoctorInfo {
   version: string;
   snapshot: BearingsSnapshot;
+  humanContributions?: readonly BearingsStoredContribution[];
   loadedConfigPaths: readonly string[];
   lockModelOverrides: boolean;
   typingIndicator: boolean;
@@ -367,6 +369,15 @@ export interface BearingsDoctorInfo {
   cacheWarmingConditioning: boolean;
   allowAutonomousFeedbackReports: boolean;
   lastModelReason?: string;
+}
+
+function formatDoctorContributionSummary(entry: BearingsStoredContribution): string {
+  if (entry.kind === "clear") return "(cleared)";
+  if (entry.sanitizedSummary) return entry.sanitizedSummary;
+  if (entry.details && Object.keys(entry.details).length > 0) {
+    return JSON.stringify(entry.details);
+  }
+  return "(empty)";
 }
 
 /**
@@ -406,9 +417,15 @@ export function formatBearingsDoctorReport(info: BearingsDoctorInfo): string {
   }
   if (snapshot.externalContributions.length > 0) {
     const extList = snapshot.externalContributions
-      .map((e) => `${e.id}.${e.key}=${e.kind === "clear" ? "(cleared)" : e.sanitizedSummary}${e.expired ? " [expired]" : ""}`)
+      .map((e) => `${e.id}.${e.key}=${formatDoctorContributionSummary(e)}${e.expired ? " [expired]" : ""}`)
       .join(" · ");
     lines.push(`store_plugins: ${extList}`);
+  }
+  if (info.humanContributions && info.humanContributions.length > 0) {
+    const humanList = info.humanContributions
+      .map((e) => `${e.id}.${e.key}=${formatDoctorContributionSummary(e)}${e.expired ? " [expired]" : ""}`)
+      .join(" · ");
+    lines.push(`store_plugins_human: ${humanList}`);
   }
 
   return lines.join("\n");

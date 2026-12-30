@@ -2,6 +2,7 @@ import {
   BEARINGS_PROTOCOL_VERSION,
   type BearingsContribution,
   type BearingsContributionCadence,
+  type BearingsContributionVisibility,
   type BearingsStoredContribution,
 } from "./types.ts";
 
@@ -63,7 +64,10 @@ interface InternalEntry extends BearingsStoredContribution {
  */
 export class BearingsInfoStore {
   private readonly now: () => number;
+  /** Public ("all") contributions reachable by capsules, snapshot, details, and codemode. */
   private entries = new Map<string, InternalEntry>();
+  /** Human-only ("human") contributions kept structurally separate for `/bearings doctor` only. */
+  private humanOnlyEntries = new Map<string, InternalEntry>();
   private idBindings = new Map<string, { sessionId?: string; writerToken?: string }>();
 
   constructor(options: { now?: () => number } = {}) {
@@ -72,6 +76,7 @@ export class BearingsInfoStore {
 
   clear(): void {
     this.entries.clear();
+    this.humanOnlyEntries.clear();
     this.idBindings.clear();
   }
 
@@ -82,9 +87,19 @@ export class BearingsInfoStore {
     if (typeof candidate.id !== "string" || !CONTRIBUTION_ID_RE.test(candidate.id)) return null;
     if (typeof candidate.key !== "string" || !CONTRIBUTION_KEY_RE.test(candidate.key)) return null;
     if (typeof candidate.timestamp !== "number" || !Number.isFinite(candidate.timestamp)) return null;
+    if (
+      candidate.visibility !== undefined &&
+      candidate.visibility !== "all" &&
+      candidate.visibility !== "human"
+    ) {
+      // Fail closed on unrecognized visibility strings rather than silently defaulting to "all"
+      return null;
+    }
     if (candidate.sessionId && currentSessionId && candidate.sessionId !== currentSessionId) {
       return null;
     }
+
+    const visibility: BearingsContributionVisibility = candidate.visibility ?? "all";
 
     const incomingWriterToken =
       typeof candidate.writerToken === "string" && candidate.writerToken.trim()
@@ -139,12 +154,14 @@ export class BearingsInfoStore {
         ? { fullSummary: "", sanitizedSummary: "", renderedSummary: "", truncated: false }
         : sanitizeContributionSummary(rawSummary);
 
-    const prev = this.entries.get(storeKey);
+    const targetMap = visibility === "human" ? this.humanOnlyEntries : this.entries;
+    const prev = targetMap.get(storeKey);
     const updatedAt = this.now();
     const entry: InternalEntry = {
       id: candidate.id,
       key: candidate.key,
       kind: effectiveKind,
+      visibility,
       fullSummary,
       sanitizedSummary,
       renderedSummary,
@@ -159,14 +176,31 @@ export class BearingsInfoStore {
       ...(prev?.lastEmittedRendered !== undefined ? { lastEmittedRendered: prev.lastEmittedRendered } : {}),
     };
 
-    this.entries.set(storeKey, entry);
+    targetMap.set(storeKey, entry);
     return this.toPublicEntry(entry, updatedAt);
   }
 
+  /**
+   * Returns strictly `visibility: "all"` entries. `"human"` entries never enter
+   * `BearingsSnapshot`, `CustomMessageEntry.details`, `codemode`, or capsules.
+   */
   getAllEntries(nowMs: number = this.now()): BearingsStoredContribution[] {
     const out: BearingsStoredContribution[] = [];
     for (const key of [...this.entries.keys()].sort()) {
       const entry = this.entries.get(key);
+      if (entry) out.push(this.toPublicEntry(entry, nowMs));
+    }
+    return out;
+  }
+
+  /**
+   * Dedicated human-only accessor for `/bearings doctor` UI rendering ONLY.
+   * Never invoked by snapshot builders, capsules, `codemode`, or feedback reports.
+   */
+  getHumanOnlyEntries(nowMs: number = this.now()): BearingsStoredContribution[] {
+    const out: BearingsStoredContribution[] = [];
+    for (const key of [...this.humanOnlyEntries.keys()].sort()) {
+      const entry = this.humanOnlyEntries.get(key);
       if (entry) out.push(this.toPublicEntry(entry, nowMs));
     }
     return out;
@@ -236,6 +270,7 @@ export class BearingsInfoStore {
       id: entry.id,
       key: entry.key,
       kind: entry.kind,
+      visibility: entry.visibility,
       fullSummary: entry.fullSummary,
       sanitizedSummary: entry.sanitizedSummary,
       renderedSummary: entry.renderedSummary,

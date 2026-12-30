@@ -873,6 +873,80 @@ describe("pi-bearings extension end-to-end", () => {
     expect(pulses).toHaveLength(4);
     expect(pulses[3]?.kind).toBe("focus_in");
   });
+
+  it("advertises capabilities:['visibility-human'] and isolates visibility:'human' from capsules, codemode, and details:snapshot", async () => {
+    let clock = 20_000_000;
+    const h = createMockPiHarness({ now: () => clock, env: {}, sessionId: "sess-vis-human" });
+
+    // Query before session_start (simulates extension loaded earlier firing pi:bearings:query in session_start)
+    h.emitBus("pi:bearings:query", { protocol: 1, requester: "pi-tribune", sessionId: "sess-vis-human" });
+    const queryReply = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn").pop()?.data as any;
+    expect(queryReply?.capabilities).toContain("visibility-human");
+
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+    const providersQuery = h.emittedEvents
+      .filter((e) => e.channel === "pi:bearings:providers:query")
+      .pop()?.data as any;
+    expect(providersQuery?.capabilities).toContain("visibility-human");
+
+    // Contribute both a public ("all") and a sealed ("human") entry
+    h.emitBus("pi:bearings:contribute", {
+      protocol: 1,
+      id: "pi-tribune",
+      key: "magistrate",
+      visibility: "all",
+      summary: "allow=4",
+      sessionId: "sess-vis-human",
+      timestamp: clock,
+    });
+    h.emitBus("pi:bearings:contribute", {
+      protocol: 1,
+      id: "pi-tribune",
+      key: "sealed",
+      visibility: "human",
+      summary: "wouldFlipIf=SEALED_TEST_SECRET",
+      details: { secretProbe: "path_stat_evidence" },
+      sessionId: "sess-vis-human",
+      timestamp: clock,
+    });
+
+    await h.executeTool("set_bearings", {
+      externalSignals: true,
+      mode: "verbose",
+      reason: "test visibility isolation",
+    });
+
+    await h.fire("input", { type: "input", text: "hello", source: "interactive" });
+    const [capRes] = await h.fire<any>("before_agent_start", {
+      type: "before_agent_start",
+      messageType: "user",
+      prompt: "hello",
+      systemPrompt: "S",
+      systemPromptOptions: {},
+    });
+
+    // 1. Capsule text & persisted details:snapshot MUST NOT contain the human-only secret
+    expect(capRes.message.content).toContain("pi-tribune.magistrate=allow=4");
+    expect(capRes.message.content).not.toContain("SEALED_TEST_SECRET");
+    expect(JSON.stringify(capRes.message.details)).not.toContain("SEALED_TEST_SECRET");
+    expect(JSON.stringify(capRes.message.details)).not.toContain("path_stat_evidence");
+
+    // 2. codemode bearings_telemetry MUST NOT expose the human-only secret in snapshot or externalStore
+    const tel = await h.executeTool("bearings_telemetry", {});
+    expect(tel.structuredContent.externalStore).toHaveLength(1);
+    expect(JSON.stringify(tel.structuredContent)).not.toContain("SEALED_TEST_SECRET");
+    expect(JSON.stringify(tel.structuredContent)).not.toContain("path_stat_evidence");
+
+    // 3. pi:bearings:turn carries capabilities
+    const latestTurn = h.emittedEvents.filter((e) => e.channel === "pi:bearings:turn").pop()?.data as any;
+    expect(latestTurn?.capabilities).toContain("visibility-human");
+
+    // 4. /bearings doctor DOES surface the human-only entry cleanly
+    await h.runCommand("bearings", "doctor");
+    const doc = notificationsLast(h) ?? "";
+    expect(doc).toContain("store_plugins: pi-tribune.magistrate=allow=4");
+    expect(doc).toContain("store_plugins_human: pi-tribune.sealed=wouldFlipIf=SEALED_TEST_SECRET");
+  });
 });
 
 function notificationsLast(h: ReturnType<typeof createMockPiHarness>): string | undefined {
