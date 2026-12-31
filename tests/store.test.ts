@@ -201,5 +201,18 @@ describe("BearingsInfoStore (pi:bearings:contribute)", () => {
       sanitizedSummary: "wouldFlipIf=secret_fact",
       details: { probes: ["path_stat"] },
     });
+
+    // Upgrading an existing key from "all" -> "human" removes it from publicEntries (zero stale shadow copy)
+    store.ingest({
+      protocol: 1,
+      id: "pi-tribune",
+      key: "magistrate",
+      visibility: "human",
+      summary: "upgraded_sealed",
+      timestamp: 7_000_200,
+    });
+    expect(store.getAllEntries(7_000_200)).toEqual([]);
+    expect(store.getCapsuleSegments(true, 7_000_200)).toEqual([]);
+    expect(store.getHumanOnlyEntries(7_000_200).map((e) => e.key)).toEqual(["magistrate", "sealed"]);
   });
 });

@@ -1375,6 +1375,7 @@ export default function piBearingsExtension(
 
       const sendReply = (msg: string, level: "info" | "warning" | "error" = "info"): void => {
         if (ctx.hasUI) ctx.ui.notify(msg, level);
+        // Non-UI / headless fallback: stdout belongs to the invoking operator (command handlers are human-only, never LLM-returned).
         else console.log(msg);
       };
 

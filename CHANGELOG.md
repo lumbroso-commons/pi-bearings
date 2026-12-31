@@ -6,9 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-30
+
 ### Added
 - **Human-only plugin store tier (`visibility?: "all" | "human"`) & capability handshake (`ADR-0004`, `src/store.ts`, `src/types.ts`, `src/capsule.ts`, `src/index.ts`)**:
-  - Adds `visibility: "human"` to `pi:bearings:contribute` with structural map separation inside `BearingsInfoStore` (`publicEntries` vs. `humanOnlyEntries`), guaranteeing `"human"` entries render exclusively in `/bearings doctor` (`store_plugins_human:`) and never enter `[bearings: ...]` capsules, `codemode` `bearings_telemetry()`, or persisted `CustomMessageEntry.details` (`$PI_SESSION_FILE`).
+  - Adds `visibility: "human"` to `pi:bearings:contribute` with structural map separation inside `BearingsInfoStore` (`publicEntries` vs. `humanOnlyEntries`, deleting stale shadow copies on cross-tier key updates), guaranteeing `"human"` entries render exclusively in `/bearings doctor` (`store_plugins_human:`) and never enter `[bearings: ...]` capsules, `codemode` `bearings_telemetry()`, or persisted `CustomMessageEntry.details` (`$PI_SESSION_FILE`).
   - Advertises `capabilities: ["visibility-human"]` on both `pi:bearings:turn` (including `pi:bearings:query` replies) and `pi:bearings:providers:query` for load-order-independent discovery.
 
 ## [0.4.0] - 2026-12-22
@@ -94,7 +96,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Commands**: `/bearings` (`status | deadline <time> "<label>" | deadline clear | quiet | verbose`).
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:bearings:turn`, answers live `pi:bearings:query` requests mid-turn, accepts structured turn-origin claims on `pi:bearings:trigger`, and passively consumes `pi:service-tier:state` (`pi-gear` `RFC-0001`).
 
-[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.6...v0.4.0
 [0.3.6]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/lumbroso-commons/pi-bearings/compare/v0.3.4...v0.3.5

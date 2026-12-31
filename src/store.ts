@@ -155,6 +155,9 @@ export class BearingsInfoStore {
         : sanitizeContributionSummary(rawSummary);
 
     const targetMap = visibility === "human" ? this.humanOnlyEntries : this.entries;
+    const otherMap = visibility === "human" ? this.entries : this.humanOnlyEntries;
+    // Ensure upgrading/downgrading an existing (id, key) across visibility tiers leaves no shadow copy.
+    otherMap.delete(storeKey);
     const prev = targetMap.get(storeKey);
     const updatedAt = this.now();
     const entry: InternalEntry = {
